@@ -33,22 +33,38 @@ st.markdown("""
 st.title("🚀 RevShare 1.0")
 
 # ==========================================
-# 2. DATABASE & UPLOAD
+# 2. DATABASE & UPLOAD (DENGAN ERROR HANDLING)
 # ==========================================
 DB = 'database_dbh.db'
+GZ = 'database_dbh.db.gz'
+
+# Jika ada file .db kosong (0 bytes), hapus agar bisa ekstrak ulang
+if os.path.exists(DB) and os.path.getsize(DB) == 0:
+    os.remove(DB)
+
 if not os.path.exists(DB):
-    if os.path.exists(DB + '.gz'):
-        with gzip.open(DB + '.gz', 'rb') as f_in:
-            with open(DB, 'wb') as f_out:
-                shutil.copyfileobj(f_in, f_out)
+    if os.path.exists(GZ):
+        try:
+            with gzip.open(GZ, 'rb') as f_in:
+                with open(DB, 'wb') as f_out:
+                    shutil.copyfileobj(f_in, f_out)
+        except Exception as e:
+            st.error(f"❌ Gagal mengekstrak file database. Pastikan file di GitHub benar-benar format .gz (bukan .zip/.rar). Error: {e}")
+            st.stop()
     else:
-        st.error("File database tidak ditemukan!")
+        st.error("❌ File database tidak ditemukan! Pastikan database_dbh.db.gz ada di GitHub.")
+        st.stop()
 
 if 'data_updated' not in st.session_state:
     @st.cache_data(show_spinner="Memuat data...")
     def load_data():
         conn = sqlite3.connect(DB)
-        df = pd.read_sql_query("SELECT * FROM database_utama", conn)
+        try:
+            df = pd.read_sql_query("SELECT * FROM database_utama", conn)
+        except Exception as e:
+            conn.close()
+            st.error(f"❌ Tabel 'database_utama' tidak ditemukan di dalam database. Pastikan database yang Anda upload tidak kosong/corrupt.")
+            st.stop()
         conn.close()
         
         required_cols = ['tahun', 'siklus', 'namaprovinsi', 'pemda', 'level0', 'level1', 'level2', 'level3', 'uraian4', 'keterangan', 'nilai']
