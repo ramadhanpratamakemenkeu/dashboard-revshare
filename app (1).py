@@ -13,6 +13,7 @@ import os
 import gzip
 import shutil
 import io
+import re
 
 # ==========================================
 # 1. KONFIGURASI HALAMAN & UI/UX
@@ -83,16 +84,53 @@ df = st.session_state['data_updated']
 # ==========================================
 # 3. FUNGSI BANTUAN 
 # ==========================================
-def find_best_keterangan(df_subset, year, keywords):
+# Fungsi pembaca angka yang lebih pintar (Excel vs Teks Rupiah)
+def parse_currency(x):
+    if pd.isna(x): return 0
+    if isinstance(x, (int, float)): return float(x) # Jika pandas sudah baca sebagai angka, langsung pakai
+    x = str(x).replace('Rp', '').replace(' ', '').strip()
+    if x in ['', '-', 'N/A', 'nan', 'None']: return 0
+    # Jika ada titik dan koma (1.500.000,50)
+    if '.' in x and ',' in x:
+        x = x.replace('.', '').replace(',', '.')
+    # Jika hanya ada titik (1.500.000)
+    elif '.' in x:
+        parts = x.split('.')
+        if len(parts[-1]) == 3: # Anggap pemisah ribuan
+            x = x.replace('.', '')
+    # Jika hanya ada koma (1500000,50)
+    elif ',' in x:
+        parts = x.split(',')
+        if len(parts[-1]) == 2: # Anggap desimal
+            x = x.replace(',', '.')
+        else:
+            x = x.replace(',', '')
+    try:
+        return float(x)
+    except:
+        return 0
+
+# Fungsi mencari ID terbaik (mencari di kolom 'keterangan' DAN 'siklus')
+def find_best_id(df_subset, year, keywords):
     d_year = df_subset[df_subset['tahun'] == year]
     for kw in keywords:
-        matches = d_year[d_year['keterangan'].astype(str).str.contains(kw, case=False, na=False) & 
-                         d_year['keterangan'].astype(str).str.contains(str(year), na=False)]['keterangan'].unique()
-        if len(matches) > 0:
-            for m in matches:
-                if d_year[d_year['keterangan'] == m]['nilai'].sum() > 0:
+        # Cek kolom keterangan
+        matches_ket = d_year[d_year['keterangan'].astype(str).str.contains(kw, case=False, na=False) & 
+                             d_year['keterangan'].astype(str).str.contains(str(year), na=False)]
+        if len(matches_ket) > 0:
+            for m in matches_ket['keterangan'].unique():
+                if matches_ket[matches_ket['keterangan'] == m]['nilai'].sum() > 0:
                     return m
-            return matches[0]
+            return matches_ket['keterangan'].unique()[0]
+            
+        # Cek kolom siklus
+        matches_sik = d_year[d_year['siklus'].astype(str).str.contains(kw, case=False, na=False) & 
+                             d_year['siklus'].astype(str).str.contains(str(year), na=False)]
+        if len(matches_sik) > 0:
+            for m in matches_sik['siklus'].unique():
+                if matches_sik[matches_sik['siklus'] == m]['nilai'].sum() > 0:
+                    return m
+            return matches_sik['siklus'].unique()[0]
     return ""
 
 def generate_pdf_kblb(df_pivot, pemda_name):
@@ -323,10 +361,10 @@ with tab2:
         else:
             with st.expander("⚙️ Pengaturan Teks Transaksi KB/LB"):
                 opsi_ket = sorted(df_prov['keterangan'].dropna().unique())
-                def_kb23 = find_best_keterangan(df_prov, 2023, ['Sisa KB'])
-                def_kb24 = find_best_keterangan(df_prov, 2024, ['KB', 'Penetapan KB'])
-                def_lb23 = find_best_keterangan(df_prov, 2023, ['Sisa LB'])
-                def_lb24 = find_best_keterangan(df_prov, 2024, ['LB', 'Penetapan LB'])
+                def_kb23 = find_best_id(df_prov, 2023, ['Sisa KB'])
+                def_kb24 = find_best_id(df_prov, 2024, ['KB', 'Penetapan KB'])
+                def_lb23 = find_best_id(df_prov, 2023, ['Sisa LB'])
+                def_lb24 = find_best_id(df_prov, 2024, ['LB', 'Penetapan LB'])
 
                 c1, c2, c3, c4 = st.columns(4)
                 ket_kb23 = c1.selectbox("SiSA KB s.d. TA 2023", opsi_ket, index=opsi_ket.index(def_kb23) if def_kb23 in opsi_ket else 0, key="kblb_prov_kb23")
@@ -380,10 +418,10 @@ with tab2:
         else:
             with st.expander("⚙️ Pengaturan Teks Transaksi (Klik untuk menyesuaikan)"):
                 opsi_ket = sorted(df_pemda['keterangan'].dropna().unique())
-                def_kb23 = find_best_keterangan(df_pemda, 2023, ['Sisa KB'])
-                def_kb24 = find_best_keterangan(df_pemda, 2024, ['KB', 'Penetapan KB'])
-                def_lb23 = find_best_keterangan(df_pemda, 2023, ['Sisa LB'])
-                def_lb24 = find_best_keterangan(df_pemda, 2024, ['LB', 'Penetapan LB'])
+                def_kb23 = find_best_id(df_pemda, 2023, ['Sisa KB'])
+                def_kb24 = find_best_id(df_pemda, 2024, ['KB', 'Penetapan KB'])
+                def_lb23 = find_best_id(df_pemda, 2023, ['Sisa LB'])
+                def_lb24 = find_best_id(df_pemda, 2024, ['LB', 'Penetapan LB'])
 
                 c1, c2, c3, c4 = st.columns(4)
                 KET_KB_2023 = c1.selectbox("Sisa KB s.d. TA 2023", opsi_ket, index=opsi_ket.index(def_kb23) if def_kb23 in opsi_ket else 0, key="kblb_pemda_kb23")
@@ -465,15 +503,17 @@ with tab3:
     
     with st.expander("⚙️ Pengaturan Teks Transaksi (Sistem sudah otomatis mendeteksi)"):
         st.info("💡 Jika ada angka yang 0 padahal seharusnya ada, Anda bisa mengganti pilihan di bawah ini secara manual.")
-        opsi_ket = sorted(df_prov['keterangan'].dropna().unique())
+        opsi_ket = sorted(df_prov['keterangan'].dropna().unique()) + sorted(df_prov['siklus'].dropna().unique())
+        opsi_ket = sorted(list(set(opsi_ket)))
         mapping_ket = {}
         cols_ui = st.columns(3)
         
         for i, thn in enumerate(list_tahun):
             with cols_ui[i]:
                 st.markdown(f"**Tahun {thn}**")
-                def_alokasi = find_best_keterangan(df_prov, thn, ['Alokasi DBH'])
-                def_penyaluran = find_best_keterangan(df_prov, thn, ['Penyaluran', 'Penetapan Penyaluran'])
+                # Gunakan find_best_id yang sudah diperbarui
+                def_alokasi = find_best_id(df_prov, thn, ['Alokasi'])
+                def_penyaluran = find_best_id(df_prov, thn, ['Penyaluran', 'Salur'])
                 
                 idx_alokasi = opsi_ket.index(def_alokasi) if def_alokasi in opsi_ket else 0
                 idx_penyaluran = opsi_ket.index(def_penyaluran) if def_penyaluran in opsi_ket else 0
@@ -488,7 +528,11 @@ with tab3:
     else:
         def get_val(pemda, ket, thn):
             if not ket: return 0
-            val = df_prov[(df_prov['pemda'] == pemda) & (df_prov['keterangan'] == ket) & (df_prov['tahun'] == thn)]['nilai'].sum()
+            # Cek ke kolom keterangan ATAU siklus
+            mask = (df_prov['pemda'] == pemda) & (df_prov['tahun'] == thn) & (
+                (df_prov['keterangan'] == ket) | (df_prov['siklus'] == ket)
+            )
+            val = df_prov[mask]['nilai'].sum()
             return val if not pd.isna(val) else 0
 
         sub_tab3_1, sub_tab3_2 = st.tabs(["Tabel Per Provinsi", "Tabel Per Pemda (Jenis DBH)"])
@@ -549,7 +593,10 @@ with tab3:
             def get_val_hierarchy(l1, l2, thn, jenis_key):
                 ket = mapping_ket[thn][jenis_key]
                 if not ket: return 0
-                d = df_prov[(df_prov['pemda'] == pilih_pemda_ar) & (df_prov['keterangan'] == ket) & (df_prov['tahun'] == thn)]
+                mask = (df_prov['pemda'] == pilih_pemda_ar) & (df_prov['tahun'] == thn) & (
+                    (df_prov['keterangan'] == ket) | (df_prov['siklus'] == ket)
+                )
+                d = df_prov[mask]
                 if l1: d = d[d['level1'] == l1]
                 if l2: d = d[d['level2'] == l2]
                 val = d['nilai'].sum()
@@ -622,7 +669,7 @@ with tab4:
         mode_upload = st.radio(
             "Pilih Mode Upload:",
             ["Tambah/Perbarui Baris (Append/Update)", "Ganti Seluruh Data (Replace)"],
-            help="Pilih 'Append' jika Anda hanya menambah tahun baru atau memperbaiki data tertentu. Pilih 'Replace' jika ini adalah database yang benar-benar baru.",
+            help="Pilih 'Append' jika Anda hanya menambah tahun baru atau memperbaiki data tertentu.",
             key="mode_upload_radio"
         )
         
@@ -640,33 +687,26 @@ with tab4:
                     
                     required_cols = ['siklus', 'pemda', 'uraian4', 'nilai', 'tanggal', 'tahun']
                     if not all(col in new_data.columns for col in required_cols):
-                        st.error(f"Kolom tidak lengkap! Kolom yang terbaca: {list(new_data.columns)}. Harus ada: {', '.join(required_cols)}")
+                        st.error(f"Kolom tidak lengkap! Kolom yang terbaca: {list(new_data.columns)}.")
                     else:
-                        # Perbaikan pembacaan angka format Indonesia
-                        new_data['nilai'] = new_data['nilai'].astype(str).str.replace('.', '', regex=False).str.replace(',', '.', regex=False)
-                        new_data['nilai'] = pd.to_numeric(new_data['nilai'], errors='coerce').fillna(0)
+                        # Gunakan fungsi parse_currency yang canggih
+                        new_data['nilai'] = new_data['nilai'].apply(parse_currency)
                         new_data['tahun'] = pd.to_numeric(new_data['tahun'], errors='coerce').fillna(0).astype(int)
                         
                         if "Ganti Seluruh" in mode_upload:
                             df_combined = new_data.copy()
                             df_combined = ensure_columns(df_combined)
                         else:
-                            # PERBAIKAN LOGIKA APPEND: Gunakan update() agar kolom keterangan tidak hilang
+                            # PERBAIKAN LOGIKA APPEND: Gunakan update() agar keterangan tidak hilang
                             keys = ['siklus', 'pemda', 'uraian4', 'tahun']
                             
                             df_old = df.set_index(keys)
                             df_new = new_data.set_index(keys)
                             
-                            # Hapus duplikat di data baru (jika ada)
                             df_new = df_new[~df_new.index.duplicated(keep='last')]
-                            
-                            # Update nilai yang sudah ada
                             df_old.update(df_new)
                             
-                            # Tambahkan baris yang benar-benar baru
                             new_rows = df_new[~df_new.index.isin(df_old.index)]
-                            
-                            # Gabungkan kembali
                             df_combined = pd.concat([df_old, new_rows]).reset_index()
                             df_combined = ensure_columns(df_combined)
                         
