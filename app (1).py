@@ -33,12 +33,11 @@ st.markdown("""
 st.title("🚀 RevShare 1.0")
 
 # ==========================================
-# 2. DATABASE & UPLOAD (DENGAN ERROR HANDLING)
+# 2. DATABASE & UPLOAD
 # ==========================================
 DB = 'database_dbh.db'
 GZ = 'database_dbh.db.gz'
 
-# Jika ada file .db kosong (0 bytes), hapus agar bisa ekstrak ulang
 if os.path.exists(DB) and os.path.getsize(DB) == 0:
     os.remove(DB)
 
@@ -49,7 +48,7 @@ if not os.path.exists(DB):
                 with open(DB, 'wb') as f_out:
                     shutil.copyfileobj(f_in, f_out)
         except Exception as e:
-            st.error(f"❌ Gagal mengekstrak file database. Pastikan file di GitHub benar-benar format .gz (bukan .zip/.rar). Error: {e}")
+            st.error(f"❌ Gagal mengekstrak file database. Pastikan file di GitHub benar-benar format .gz. Error: {e}")
             st.stop()
     else:
         st.error("❌ File database tidak ditemukan! Pastikan database_dbh.db.gz ada di GitHub.")
@@ -63,7 +62,7 @@ if 'data_updated' not in st.session_state:
             df = pd.read_sql_query("SELECT * FROM database_utama", conn)
         except Exception as e:
             conn.close()
-            st.error(f"❌ Tabel 'database_utama' tidak ditemukan di dalam database. Pastikan database yang Anda upload tidak kosong/corrupt.")
+            st.error(f"❌ Tabel 'database_utama' tidak ditemukan. Pastikan database tidak kosong/corrupt.")
             st.stop()
         conn.close()
         
@@ -228,6 +227,99 @@ def generate_ppt_kblb_pemda(df_hasil, pemda_name):
     ppt_stream.seek(0)
     return ppt_stream
 
+def generate_ppt_alokasi(df_hasil, prov_name, is_pemda_mode=False, pemda_name=""):
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    slide = prs.slides.add_slide(prs.slide_layouts[5])
+    
+    title = slide.shapes.title
+    if is_pemda_mode:
+        title.text = f"ALOKASI & REALISASI PENYALURAN DANA BAGI HASIL {pemda_name.upper()}"
+    else:
+        title.text = f"ALOKASI DAN REALISASI DBH PROVINSI {prov_name.upper()}"
+    
+    title.text_frame.paragraphs[0].font.size = Pt(18)
+    title.text_frame.paragraphs[0].font.bold = True
+    title.text_frame.paragraphs[0].font.name = 'Arial'
+    title.text_frame.paragraphs[0].alignment = PP_ALIGN.CENTER
+    
+    # Total Kolom: 1 (Nama) + 3 (2025) + 3 (2026) + 1 (2027) = 8
+    rows = len(df_hasil) + 3
+    cols = 8
+    shape = slide.shapes.add_table(rows, cols, Inches(0.2), Inches(1.2), Inches(12.9), Inches(5.8))
+    table = shape.table
+    
+    table.columns[0].width = Inches(2.9)
+    for i in range(1, 8): table.columns[i].width = Inches(1.42)
+    
+    def style_cell_alokasi(cell, text, is_header=False, is_total=False, is_parent=False, align=PP_ALIGN.RIGHT):
+        cell.text = str(text)
+        cell.text_frame.paragraphs[0].font.size = Pt(10)
+        cell.text_frame.paragraphs[0].font.name = 'Arial'
+        cell.text_frame.paragraphs[0].alignment = align
+        cell.vertical_anchor = 3
+        
+        cell.fill.solid()
+        if is_header:
+            # Warna Header (Kuning untuk 2025, Hijau untuk 2026, Salmon untuk 2027)
+            cell.fill.fore_color.rgb = RGBColor(255, 204, 153) # Default Kuning
+        elif is_total:
+            cell.fill.fore_color.rgb = RGBColor(217, 217, 217)
+            cell.text_frame.paragraphs[0].font.bold = True
+        elif is_parent:
+            cell.fill.fore_color.rgb = RGBColor(255, 242, 204)
+            cell.text_frame.paragraphs[0].font.bold = True
+        else:
+            cell.fill.fore_color.rgb = RGBColor(255, 255, 255)
+
+    # Header Row 1
+    style_cell_alokasi(table.cell(0, 0), "Uraian" if is_pemda_mode else "PEMERINTAH DAERAH", is_header=True, align=PP_ALIGN.CENTER)
+    table.cell(0, 0).merge(table.cell(1, 0))
+    
+    style_cell_alokasi(table.cell(0, 1), "2025", is_header=True, align=PP_ALIGN.CENTER)
+    table.cell(0, 1).merge(table.cell(0, 3))
+    
+    style_cell_alokasi(table.cell(0, 4), "2026", is_header=True, align=PP_ALIGN.CENTER)
+    table.cell(0, 4).merge(table.cell(0, 6))
+    
+    style_cell_alokasi(table.cell(0, 7), "2027", is_header=True, align=PP_ALIGN.CENTER)
+    
+    # Header Row 2
+    style_cell_alokasi(table.cell(1, 1), "Alokasi", is_header=True, align=PP_ALIGN.CENTER)
+    style_cell_alokasi(table.cell(1, 2), "Penyaluran", is_header=True, align=PP_ALIGN.CENTER)
+    style_cell_alokasi(table.cell(1, 3), "%", is_header=True, align=PP_ALIGN.CENTER)
+    
+    style_cell_alokasi(table.cell(1, 4), "Alokasi", is_header=True, align=PP_ALIGN.CENTER)
+    style_cell_alokasi(table.cell(1, 5), "Penyaluran", is_header=True, align=PP_ALIGN.CENTER)
+    style_cell_alokasi(table.cell(1, 6), "%", is_header=True, align=PP_ALIGN.CENTER)
+    
+    style_cell_alokasi(table.cell(1, 7), "Alokasi", is_header=True, align=PP_ALIGN.CENTER)
+    table.cell(1, 7).merge(table.cell(1, 7))
+    
+    # Isi Data
+    for r_idx, row_data in df_hasil.iterrows():
+        excel_row = r_idx + 2
+        is_total = (row_data.get('pemda', '') == 'JUMLAH') or (row_data.get('Uraian', '') == 'Total')
+        is_parent = row_data.get('is_parent', False)
+        
+        label = row_data.get('pemda', row_data.get('Uraian', ''))
+        style_cell_alokasi(table.cell(excel_row, 0), label, is_total=is_total, is_parent=is_parent, align=PP_ALIGN.LEFT)
+        
+        vals = [
+            f"{row_data['A_2025']:,.0f}", f"{row_data['P_2025']:,.0f}", f"{row_data['Pct_2025']:.2f}%",
+            f"{row_data['A_2026']:,.0f}", f"{row_data['P_2026']:,.0f}", f"{row_data['Pct_2026']:.2f}%",
+            f"{row_data['A_2027']:,.0f}"
+        ]
+        
+        for c_idx, val in enumerate(vals):
+            style_cell_alokasi(table.cell(excel_row, c_idx + 1), val, is_total=is_total, is_parent=is_parent)
+
+    ppt_stream = io.BytesIO()
+    prs.save(ppt_stream)
+    ppt_stream.seek(0)
+    return ppt_stream
+
 # ==========================================
 # 4. TABS
 # ==========================================
@@ -335,7 +427,7 @@ with tab2:
             
             components.html(html, height=800, scrolling=True)
 
-    # -- SUB TAB 2: Pemda/Jenis (SESUAI GAMBAR) --
+    # -- SUB TAB 2: Pemda/Jenis --
     with sub_tab2:
         st.subheader("Laporan Sisa KB & LB per Pemda (KMK 198/2026)")
         semua_pemda = sorted(df['pemda'].dropna().unique())
@@ -347,11 +439,9 @@ with tab2:
         if df_pemda.empty:
             st.warning("Data tidak ditemukan.")
         else:
-            # Tambahkan Pengaturan Dropdown agar Anda bisa memilih teks yang tepat
             with st.expander("⚙️ Pengaturan Teks Transaksi (Klik untuk menyesuaikan)"):
                 opsi_ket = sorted(df_pemda['keterangan'].dropna().unique())
                 
-                # Tebakan otomatis berdasarkan list teks Anda
                 def_kb23 = next((k for k in opsi_ket if 'Sisa KB s.d. TA 2023 KMK 198' in k), opsi_ket[0] if opsi_ket else "")
                 def_kb24 = next((k for k in opsi_ket if 'Penetapan KB TA 2024 PMK 120' in k), opsi_ket[0] if opsi_ket else "")
                 def_lb23 = next((k for k in opsi_ket if 'Sisa LB s.d. TA 2023 KMK 198' in k), opsi_ket[0] if opsi_ket else "")
@@ -371,7 +461,6 @@ with tab2:
                 val = d['nilai'].sum()
                 return 0 if pd.isna(val) else val
 
-            # Hierarki kaku sesuai gambar
             hierarchy = [
                 {'l1': 'Pajak', 'l2s': ['PPh', 'PBB', 'CHT']},
                 {'l1': 'SDA', 'l2s': ['Migas', 'Minerba', 'Panas Bumi', 'Kehutanan', 'Perikanan']},
@@ -380,20 +469,16 @@ with tab2:
 
             rows = []
             for h in hierarchy:
-                # Baris Parent (Pajak, SDA, Lainnya)
                 kb23 = get_val(l1=h['l1'], ket=KET_KB_2023)
                 kb24 = get_val(l1=h['l1'], ket=KET_KB_2024)
                 lb23 = get_val(l1=h['l1'], ket=KET_LB_2023)
                 lb24 = get_val(l1=h['l1'], ket=KET_LB_2024)
                 
                 rows.append({
-                    'Jenis DBH': h['l1'],
-                    'KB 2023': kb23, 'KB 2024': kb24, 'KB Total': kb23 + kb24,
-                    'LB 2023': lb23, 'LB 2024': lb24, 'LB Total': lb23 + lb24,
-                    'is_parent': True
+                    'Jenis DBH': h['l1'], 'KB 2023': kb23, 'KB 2024': kb24, 'KB Total': kb23 + kb24,
+                    'LB 2023': lb23, 'LB 2024': lb24, 'LB Total': lb23 + lb24, 'is_parent': True
                 })
 
-                # Baris Child (PPh, PBB, dll)
                 for l2 in h['l2s']:
                     kb23_c = get_val(l1=h['l1'], l2=l2, ket=KET_KB_2023)
                     kb24_c = get_val(l1=h['l1'], l2=l2, ket=KET_KB_2024)
@@ -405,28 +490,22 @@ with tab2:
                     if any(r['Jenis DBH'] == display_name for r in rows): continue
 
                     rows.append({
-                        'Jenis DBH': display_name,
-                        'KB 2023': kb23_c, 'KB 2024': kb24_c, 'KB Total': kb23_c + kb24_c,
-                        'LB 2023': lb23_c, 'LB 2024': lb24_c, 'LB Total': lb23_c + lb24_c,
-                        'is_parent': False
+                        'Jenis DBH': display_name, 'KB 2023': kb23_c, 'KB 2024': kb24_c, 'KB Total': kb23_c + kb24_c,
+                        'LB 2023': lb23_c, 'LB 2024': lb24_c, 'LB Total': lb23_c + lb24_c, 'is_parent': False
                     })
 
-            # Baris Total Keseluruhan
             tot_kb23 = sum(r['KB 2023'] for r in rows if r['is_parent'])
             tot_kb24 = sum(r['KB 2024'] for r in rows if r['is_parent'])
             tot_lb23 = sum(r['LB 2023'] for r in rows if r['is_parent'])
             tot_lb24 = sum(r['LB 2024'] for r in rows if r['is_parent'])
 
             rows.append({
-                'Jenis DBH': 'Total',
-                'KB 2023': tot_kb23, 'KB 2024': tot_kb24, 'KB Total': tot_kb23 + tot_kb24,
-                'LB 2023': tot_lb23, 'LB 2024': tot_lb24, 'LB Total': tot_lb23 + tot_lb24,
-                'is_parent': False, 'is_total': True
+                'Jenis DBH': 'Total', 'KB 2023': tot_kb23, 'KB 2024': tot_kb24, 'KB Total': tot_kb23 + tot_kb24,
+                'LB 2023': tot_lb23, 'LB 2024': tot_lb24, 'LB Total': tot_lb23 + tot_lb24, 'is_parent': False, 'is_total': True
             })
 
             df_hasil_pemda = pd.DataFrame(rows)
 
-            # Tampilan HTML Tabel
             css_kblb = """
             <style>
             .tbl-kblb { width: 100%; border-collapse: collapse; font-family: 'Inter', sans-serif; font-size: 13px; background-color: white; color: black; }
@@ -463,42 +542,31 @@ with tab2:
             col_pdf, col_ppt = st.columns(2)
             with col_pdf:
                 pdf_bytes = generate_pdf_kblb(df_hasil_pemda, pilih_pemda)
-                st.download_button(
-                    label="⬇️ Export Tabel ke PDF",
-                    data=pdf_bytes,
-                    file_name=f"KB_LB_{pilih_pemda}.pdf",
-                    mime="application/pdf",
-                    use_container_width=True
-                )
-            
+                st.download_button("⬇️ Export Tabel ke PDF", data=pdf_bytes, file_name=f"KB_LB_{pilih_pemda}.pdf", mime="application/pdf", use_container_width=True)
             with col_ppt:
                 if st.button("📊 Buat Slide PowerPoint (.pptx)", use_container_width=True):
                     with st.spinner("Membuat file PPT..."):
                         ppt_stream = generate_ppt_kblb_pemda(df_hasil_pemda, pilih_pemda)
                         st.success("✅ File PPT berhasil dibuat!")
-                        st.download_button(
-                            label="⬇️ Download File PPT",
-                            data=ppt_stream,
-                            file_name=f"KB_LB_{pilih_pemda}.pptx",
-                            mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                            use_container_width=True
-                        )
+                        st.download_button("⬇️ Download File PPT", data=ppt_stream, file_name=f"KB_LB_{pilih_pemda}.pptx", mime="application/vnd.openxmlformats-officedocument.presentationml.presentation", use_container_width=True)
 
 # ------------------------------------------
-# TAB 3: ALOKASI & REALISASI
+# TAB 3: ALOKASI & REALISASI (DIPERBARUI)
 # ------------------------------------------
 with tab3:
     st.subheader("Laporan Alokasi dan Realisasi DBH")
     
     semua_prov = sorted(df['namaprovinsi'].dropna().unique())
     idx_jateng = semua_prov.index("Jawa Tengah") if "Jawa Tengah" in semua_prov else 0
-    pilih_prov_ar = st.selectbox("Pilih Provinsi untuk Laporan Alokasi:", semua_prov, index=idx_jateng, key='prov_ar')
+    pilih_prov_ar = st.selectbox("Pilih Provinsi:", semua_prov, index=idx_jateng, key='prov_ar')
     
     df_prov = df[(df['namaprovinsi'] == pilih_prov_ar) & (df['level0'] == 'DBH')].copy()
     
     list_tahun = [2025, 2026, 2027]
     
+    # Pengaturan Dropdown
     with st.expander("⚙️ Pengaturan Teks Transaksi Alokasi/Realisasi"):
+        st.info("💡 Tips: Jika Penyaluran 2026 bernilai 0, coba ganti dropdown Penyaluran 2026 dengan teks lain yang memiliki angka (misal: 'Penetapan Penyaluran DBH Reguler TA 2026').")
         opsi_ket = sorted(df_prov['keterangan'].dropna().unique())
         mapping_ket = {}
         cols_ui = st.columns(3)
@@ -506,18 +574,17 @@ with tab3:
         for i, thn in enumerate(list_tahun):
             with cols_ui[i]:
                 st.markdown(f"**Tahun {thn}**")
+                
+                # Pencarian teks yang lebih pintar
                 def_alokasi = next((k for k in opsi_ket if f'Alokasi DBH pada TA {thn}' in k), "")
-                def_penyaluran = next((k for k in opsi_ket if f'Penyaluran DBH Reguler TA {thn}' in k), "")
-                def_kb = next((k for k in opsi_ket if f'Sisa KB s.d. TA {thn}' in k or f'Penetapan KB TA {thn}' in k), "")
+                def_penyaluran = next((k for k in opsi_ket if f'Penyaluran' in k and str(thn) in k and 'Reguler' in k), "")
                 
                 idx_alokasi = opsi_ket.index(def_alokasi) if def_alokasi in opsi_ket else 0
                 idx_penyaluran = opsi_ket.index(def_penyaluran) if def_penyaluran in opsi_ket else 0
-                idx_kb = opsi_ket.index(def_kb) if def_kb in opsi_ket else 0
 
                 mapping_ket[thn] = {
                     'alokasi': st.selectbox(f"Alokasi {thn}", opsi_ket, index=idx_alokasi, key=f"a{thn}"),
                     'penyaluran': st.selectbox(f"Penyaluran {thn}", opsi_ket, index=idx_penyaluran, key=f"p{thn}"),
-                    'kb': st.selectbox(f"Kurang Bayar {thn}", opsi_ket, index=idx_kb, key=f"k{thn}"),
                 }
 
     if df_prov.empty:
@@ -528,162 +595,161 @@ with tab3:
             val = df_prov[(df_prov['pemda'] == pemda) & (df_prov['keterangan'] == ket) & (df_prov['tahun'] == thn)]['nilai'].sum()
             return val if not pd.isna(val) else 0
 
-        list_pemda = sorted(df_prov['pemda'].dropna().unique())
-        prov_name = next((p for p in list_pemda if 'Provinsi' in p), None)
-        if prov_name:
-            list_pemda.remove(prov_name)
-            list_pemda.insert(0, prov_name)
+        sub_tab3_1, sub_tab3_2 = st.tabs(["Tabel Per Provinsi", "Tabel Per Pemda (Jenis DBH)"])
 
-        data_rows = []
-        for p in list_pemda:
-            row = {'pemda': p}
+        # -- SUB TAB 3.1: PER PROVINSI --
+        with sub_tab3_1:
+            list_pemda = sorted(df_prov['pemda'].dropna().unique())
+            prov_name = next((p for p in list_pemda if 'Provinsi' in p), None)
+            if prov_name:
+                list_pemda.remove(prov_name)
+                list_pemda.insert(0, prov_name)
+
+            data_rows = []
+            for p in list_pemda:
+                row = {'pemda': p}
+                for thn in list_tahun:
+                    alok = get_val(p, mapping_ket[thn]['alokasi'], thn)
+                    penyal = get_val(p, mapping_ket[thn]['penyaluran'], thn)
+                    pct = (penyal / alok * 100) if alok > 0 else 0
+                    row[f'A_{thn}'], row[f'P_{thn}'], row[f'Pct_{thn}'] = alok, penyal, pct
+                data_rows.append(row)
+                
+            df_hasil = pd.DataFrame(data_rows)
+            total_row = {'pemda': 'JUMLAH'}
             for thn in list_tahun:
-                alok = get_val(p, mapping_ket[thn]['alokasi'], thn)
-                penyal = get_val(p, mapping_ket[thn]['penyaluran'], thn)
-                kb = get_val(p, mapping_ket[thn]['kb'], thn)
-                pct = (penyal / alok * 100) if alok > 0 else 0
-                
-                row[f'A_{thn}'], row[f'P_{thn}'], row[f'Pct_{thn}'], row[f'KB_{thn}'] = alok, penyal, pct, kb
-            data_rows.append(row)
+                total_row[f'A_{thn}'] = df_hasil[f'A_{thn}'].sum()
+                total_row[f'P_{thn}'] = df_hasil[f'P_{thn}'].sum()
+                total_row[f'Pct_{thn}'] = (total_row[f'P_{thn}'] / total_row[f'A_{thn}'] * 100) if total_row[f'A_{thn}'] > 0 else 0
+            df_hasil = pd.concat([df_hasil, pd.DataFrame([total_row])], ignore_index=True)
+
+            css = "<style>.custom-table { width: 100%; border-collapse: collapse; font-family: 'Inter', sans-serif; font-size: 12px; background-color: white; color: black; } .custom-table th, .custom-table td { border: 1px solid #000; padding: 6px 8px; } .custom-table th { background-color: #d9e1f2; text-align: center; font-weight: 700; vertical-align: middle; } .custom-table td { text-align: right; } .custom-table td.text-left { text-align: left; } .custom-table tr:nth-child(even) { background-color: #f2f2f2; } .total-row { background-color: #d9e1f2 !important; font-weight: 700; }</style>"
             
-        df_hasil = pd.DataFrame(data_rows)
-        
-        total_row = {'pemda': 'JUMLAH'}
-        for thn in list_tahun:
-            total_row[f'A_{thn}'] = df_hasil[f'A_{thn}'].sum()
-            total_row[f'P_{thn}'] = df_hasil[f'P_{thn}'].sum()
-            total_row[f'Pct_{thn}'] = (total_row[f'P_{thn}'] / total_row[f'A_{thn}'] * 100) if total_row[f'A_{thn}'] > 0 else 0
-            total_row[f'KB_{thn}'] = df_hasil[f'KB_{thn}'].sum()
-        
-        df_hasil = pd.concat([df_hasil, pd.DataFrame([total_row])], ignore_index=True)
+            html = css + "<table class='custom-table'><thead>"
+            html += "<tr><th rowspan='3' style='width:200px;'>PEMERINTAH DAERAH</th>"
+            html += "<th colspan='3'>2025</th><th colspan='3'>2026</th><th colspan='1'>2027</th>"
+            html += "</tr><tr>"
+            html += "<th rowspan='2'>Alokasi</th><th colspan='2'>Penyaluran</th>"
+            html += "<th rowspan='2'>Alokasi</th><th colspan='2'>Penyaluran</th>"
+            html += "<th rowspan='2'>Alokasi</th>"
+            html += "</tr><tr><th>Reguler</th><th>%</th><th>Reguler</th><th>%</th></tr></thead><tbody>"
 
-        css = "<style>.custom-table { width: 100%; border-collapse: collapse; font-family: 'Inter', sans-serif; font-size: 11px; background-color: white; color: black; } .custom-table th, .custom-table td { border: 1px solid #000; padding: 4px 6px; } .custom-table th { background-color: #d9e1f2; text-align: center; font-weight: 700; vertical-align: middle; } .custom-table td { text-align: right; } .custom-table td.text-left { text-align: left; } .custom-table tr:nth-child(even) { background-color: #f2f2f2; } .total-row { background-color: #d9e1f2 !important; font-weight: 700; }</style>"
-        
-        html = css + "<table class='custom-table'><thead>"
-        html += "<tr><th rowspan='3' style='width:200px;'>PEMERINTAH DAERAH</th>"
-        html += "<th colspan='4'>2025</th>"
-        html += "<th colspan='3'>2026</th>"
-        html += "<th colspan='1'>2027</th>"
-        html += "</tr><tr>"
-        html += "<th rowspan='2'>Alokasi</th><th colspan='2'>Penyaluran</th><th rowspan='2'>Kurang Bayar</th>"
-        html += "<th rowspan='2'>Alokasi</th><th colspan='2'>Penyaluran</th>"
-        html += "<th rowspan='2'>Alokasi</th>"
-        html += "</tr><tr>"
-        html += "<th>Reguler</th><th>%</th>"
-        html += "<th>Reguler</th><th>%</th>"
-        html += "</tr></thead><tbody>"
-
-        for _, row in df_hasil.iterrows():
-            is_total = row['pemda'] == 'JUMLAH'
-            tr_class = "class='total-row'" if is_total else ""
-            style_prov = "style='font-weight:bold; background-color:#e6f0ff;'" if "Provinsi" in str(row['pemda']) else ""
+            for _, row in df_hasil.iterrows():
+                is_total = row['pemda'] == 'JUMLAH'
+                tr_class = "class='total-row'" if is_total else ""
+                style_prov = "style='font-weight:bold; background-color:#e6f0ff;'" if "Provinsi" in str(row['pemda']) else ""
+                
+                html += f"<tr {tr_class}><td class='text-left' {style_prov}>{row['pemda']}</td>"
+                html += f"<td>{row['A_2025']:,.0f}</td><td>{row['P_2025']:,.0f}</td><td>{row['Pct_2025']:.2f}%</td>"
+                html += f"<td>{row['A_2026']:,.0f}</td><td>{row['P_2026']:,.0f}</td><td>{row['Pct_2026']:.2f}%</td>"
+                html += f"<td>{row['A_2027']:,.0f}</td></tr>"
+            html += "</tbody></table>"
             
-            html += f"<tr {tr_class}><td class='text-left' {style_prov}>{row['pemda']}</td>"
-            html += f"<td>{row['A_2025']:,.0f}</td><td>{row['P_2025']:,.0f}</td><td>{row['Pct_2025']:.2f}%</td><td>{row['KB_2025']:,.0f}</td>"
-            html += f"<td>{row['A_2026']:,.0f}</td><td>{row['P_2026']:,.0f}</td><td>{row['Pct_2026']:.2f}%</td>"
-            html += f"<td>{row['A_2027']:,.0f}</td>"
-            html += "</tr>"
-        html += "</tbody></table>"
-        
-        components.html(html, height=600, scrolling=True)
-        
-        st.markdown("### 📥 Export Laporan ke PowerPoint")
-        if st.button("Buat Slide PowerPoint (.pptx)"):
-            with st.spinner("Membuat file PPT..."):
-                prs = Presentation()
-                prs.slide_width = Inches(13.333)
-                prs.slide_height = Inches(7.5)
-                slide = prs.slides.add_slide(prs.slide_layouts[5])
-                
-                title = slide.shapes.title
-                title.text = "ALOKASI DAN REALISASI DBH"
-                title.text_frame.paragraphs[0].font.size = Pt(24)
-                title.text_frame.paragraphs[0].font.bold = True
-                title.text_frame.paragraphs[0].font.name = 'Arial'
-                title.text_frame.paragraphs[0].alignment = PP_ALIGN.CENTER
-                
-                rows, cols = len(df_hasil) + 3, 9
-                shape = slide.shapes.add_table(rows, cols, Inches(0.2), Inches(1.2), Inches(12.9), Inches(5.8))
-                table = shape.table
-                
-                table.columns[0].width = Inches(2.9)
-                for i in range(1, 9): table.columns[i].width = Inches(1.25)
-                
-                def style_cell_alokasi(cell, text, is_header=False, is_total=False, align=PP_ALIGN.RIGHT, bg_color=None):
-                    cell.text = str(text)
-                    cell.text_frame.paragraphs[0].font.size = Pt(10)
-                    cell.text_frame.paragraphs[0].font.name = 'Arial'
-                    cell.text_frame.paragraphs[0].alignment = align
-                    cell.vertical_anchor = 3
-                    
-                    if is_header or is_total:
-                        cell.fill.solid()
-                        cell.fill.fore_color.rgb = RGBColor(217, 225, 242)
-                        cell.text_frame.paragraphs[0].font.bold = True
-                    elif bg_color:
-                        cell.fill.solid()
-                        cell.fill.fore_color.rgb = bg_color
-                    else:
-                        cell.fill.solid()
-                        cell.fill.fore_color.rgb = RGBColor(255, 255, 255)
+            components.html(html, height=600, scrolling=True)
+            
+            if st.button("📊 Buat Slide PowerPoint (Per Provinsi)"):
+                with st.spinner("Membuat file PPT..."):
+                    ppt_stream = generate_ppt_alokasi(df_hasil, pilih_prov_ar, is_pemda_mode=False)
+                    st.success("✅ File PPT berhasil dibuat!")
+                    st.download_button("⬇️ Download File PPT", data=ppt_stream, file_name=f"Alokasi_Provinsi_{pilih_prov_ar}.pptx", mime="application/vnd.openxmlformats-officedocument.presentationml.presentation", use_container_width=True)
 
-                style_cell_alokasi(table.cell(0, 0), "PEMERINTAH DAERAH", is_header=True, align=PP_ALIGN.CENTER)
-                table.cell(0, 0).merge(table.cell(2, 0))
-                
-                style_cell_alokasi(table.cell(0, 1), "2025", is_header=True, align=PP_ALIGN.CENTER)
-                table.cell(0, 1).merge(table.cell(0, 4))
-                style_cell_alokasi(table.cell(0, 5), "2026", is_header=True, align=PP_ALIGN.CENTER)
-                table.cell(0, 5).merge(table.cell(0, 7))
-                style_cell_alokasi(table.cell(0, 8), "2027", is_header=True, align=PP_ALIGN.CENTER)
-                
-                style_cell_alokasi(table.cell(1, 1), "Alokasi", is_header=True, align=PP_ALIGN.CENTER)
-                table.cell(1, 1).merge(table.cell(2, 1))
-                
-                style_cell_alokasi(table.cell(1, 2), "Penyaluran", is_header=True, align=PP_ALIGN.CENTER)
-                table.cell(1, 2).merge(table.cell(1, 3))
-                
-                style_cell_alokasi(table.cell(1, 4), "Kurang Bayar", is_header=True, align=PP_ALIGN.CENTER)
-                table.cell(1, 4).merge(table.cell(2, 4))
-                
-                style_cell_alokasi(table.cell(1, 5), "Alokasi", is_header=True, align=PP_ALIGN.CENTER)
-                table.cell(1, 5).merge(table.cell(2, 5))
-                
-                style_cell_alokasi(table.cell(1, 6), "Penyaluran", is_header=True, align=PP_ALIGN.CENTER)
-                table.cell(1, 6).merge(table.cell(1, 7))
-                
-                style_cell_alokasi(table.cell(1, 8), "Alokasi", is_header=True, align=PP_ALIGN.CENTER)
-                table.cell(1, 8).merge(table.cell(2, 8))
-                
-                style_cell_alokasi(table.cell(2, 2), "Reguler", is_header=True, align=PP_ALIGN.CENTER)
-                style_cell_alokasi(table.cell(2, 3), "%", is_header=True, align=PP_ALIGN.CENTER)
-                style_cell_alokasi(table.cell(2, 6), "Reguler", is_header=True, align=PP_ALIGN.CENTER)
-                style_cell_alokasi(table.cell(2, 7), "%", is_header=True, align=PP_ALIGN.CENTER)
-                
-                for r_idx, row_data in df_hasil.iterrows():
-                    excel_row = r_idx + 3
-                    is_total = row_data['pemda'] == 'JUMLAH'
-                    is_prov = "Provinsi" in str(row_data['pemda'])
-                    bg_color = RGBColor(230, 240, 255) if is_prov and not is_total else None
+        # -- SUB TAB 3.2: PER PEMDA (JENIS DBH) --
+        with sub_tab3_2:
+            st.markdown("#### Tabel Alokasi & Realisasi Berdasarkan Jenis DBH")
+            semua_pemda_ar = sorted(df_prov['pemda'].dropna().unique())
+            idx_pemda_ar = next((i for i, p in enumerate(semua_pemda_ar) if 'Bengkalis' in str(p)), 0)
+            pilih_pemda_ar = st.selectbox("Pilih Pemda (Kab/Kota):", semua_pemda_ar, index=idx_pemda_ar, key='pemda_ar')
+
+            def get_val_hierarchy(l1, l2, thn, jenis_key):
+                ket = mapping_ket[thn][jenis_key]
+                if not ket: return 0
+                d = df_prov[(df_prov['pemda'] == pilih_pemda_ar) & (df_prov['keterangan'] == ket) & (df_prov['tahun'] == thn)]
+                if l1: d = d[d['level1'] == l1]
+                if l2: d = d[d['level2'] == l2]
+                val = d['nilai'].sum()
+                return 0 if pd.isna(val) else val
+
+            hierarchy = [
+                {'l1': 'Pajak', 'l2s': ['PPh', 'PBB', 'CHT']},
+                {'l1': 'SDA', 'l2s': ['Migas', 'Minerba', 'Panas Bumi', 'Kehutanan', 'Perikanan']},
+                {'l1': 'Lainnya', 'l2s': ['Sawit', 'Perkebunan Sawit']}
+            ]
+
+            rows_pemda = []
+            for h in hierarchy:
+                # Baris Parent
+                row_p = {'Uraian': h['l1'], 'is_parent': True}
+                for thn in list_tahun:
+                    row_p[f'A_{thn}'] = get_val_hierarchy(h['l1'], None, thn, 'alokasi')
+                    row_p[f'P_{thn}'] = get_val_hierarchy(h['l1'], None, thn, 'penyaluran')
+                    row_p[f'Pct_{thn}'] = (row_p[f'P_{thn}'] / row_p[f'A_{thn}'] * 100) if row_p[f'A_{thn}'] > 0 else 0
+                rows_pemda.append(row_p)
+
+                # Baris Child
+                for l2 in h['l2s']:
+                    display_name = 'Perkebunan Sawit' if l2 in ['Sawit', 'Perkebunan Sawit'] else l2
+                    if any(r['Uraian'] == display_name for r in rows_pemda): continue
                     
-                    style_cell_alokasi(table.cell(excel_row, 0), row_data['pemda'], is_total=is_total, align=PP_ALIGN.LEFT, bg_color=bg_color)
-                    
-                    style_cell_alokasi(table.cell(excel_row, 1), f"{row_data['A_2025']:,.0f}", is_total=is_total, bg_color=bg_color)
-                    style_cell_alokasi(table.cell(excel_row, 2), f"{row_data['P_2025']:,.0f}", is_total=is_total, bg_color=bg_color)
-                    style_cell_alokasi(table.cell(excel_row, 3), f"{row_data['Pct_2025']:.2f}%", is_total=is_total, bg_color=bg_color)
-                    style_cell_alokasi(table.cell(excel_row, 4), f"{row_data['KB_2025']:,.0f}", is_total=is_total, bg_color=bg_color)
-                    
-                    style_cell_alokasi(table.cell(excel_row, 5), f"{row_data['A_2026']:,.0f}", is_total=is_total, bg_color=bg_color)
-                    style_cell_alokasi(table.cell(excel_row, 6), f"{row_data['P_2026']:,.0f}", is_total=is_total, bg_color=bg_color)
-                    style_cell_alokasi(table.cell(excel_row, 7), f"{row_data['Pct_2026']:.2f}%", is_total=is_total, bg_color=bg_color)
-                    
-                    style_cell_alokasi(table.cell(excel_row, 8), f"{row_data['A_2027']:,.0f}", is_total=is_total, bg_color=bg_color)
+                    row_c = {'Uraian': display_name, 'is_parent': False}
+                    for thn in list_tahun:
+                        row_c[f'A_{thn}'] = get_val_hierarchy(h['l1'], l2, thn, 'alokasi')
+                        row_c[f'P_{thn}'] = get_val_hierarchy(h['l1'], l2, thn, 'penyaluran')
+                        row_c[f'Pct_{thn}'] = (row_c[f'P_{thn}'] / row_c[f'A_{thn}'] * 100) if row_c[f'A_{thn}'] > 0 else 0
+                    rows_pemda.append(row_c)
+
+            # Baris Total
+            row_t = {'Uraian': 'Total', 'is_total': True}
+            for thn in list_tahun:
+                row_t[f'A_{thn}'] = sum(r[f'A_{thn}'] for r in rows_pemda if r['is_parent'])
+                row_t[f'P_{thn}'] = sum(r[f'P_{thn}'] for r in rows_pemda if r['is_parent'])
+                row_t[f'Pct_{thn}'] = (row_t[f'P_{thn}'] / row_t[f'A_{thn}'] * 100) if row_t[f'A_{thn}'] > 0 else 0
+            rows_pemda.append(row_t)
+
+            df_hasil_pemda_ar = pd.DataFrame(rows_pemda)
+
+            # Render HTML
+            css_pemda_ar = """
+            <style>
+            .tbl-ar { width: 100%; border-collapse: collapse; font-family: 'Inter', sans-serif; font-size: 12px; background-color: white; color: black; }
+            .tbl-ar th, .tbl-ar td { border: 1px solid #000; padding: 6px 8px; }
+            .tbl-ar th { text-align: center; font-weight: bold; vertical-align: middle; }
+            .tbl-ar td { text-align: right; }
+            .tbl-ar td.text-left { text-align: left; }
+            .bg-h1 { background-color: #ffcc99; } /* Kuning */
+            .bg-h2 { background-color: #99ccff; } /* Biru */
+            .bg-h3 { background-color: #ffcc99; } /* Salmon/Kuning Tua */
+            .bg-parent { background-color: #fff2cc; font-weight: bold; }
+            .bg-total { background-color: #d9d9d9; font-weight: bold; }
+            </style>
+            """
+            html_ar = css_pemda_ar + "<table class='tbl-ar'><thead>"
+            html_ar += "<tr><th rowspan='3' class='bg-h1'>Uraian</th><th colspan='3' class='bg-h1'>2025</th><th colspan='3' class='bg-h2'>2026</th><th colspan='1' class='bg-h3'>2027</th></tr>"
+            html_ar += "<tr><th rowspan='2' class='bg-h1'>Alokasi</th><th colspan='2' class='bg-h1'>Penyaluran</th>"
+            html_ar += "<th rowspan='2' class='bg-h2'>Alokasi</th><th colspan='2' class='bg-h2'>Penyaluran</th>"
+            html_ar += "<th rowspan='2' class='bg-h3'>Alokasi</th></tr>"
+            html_ar += "<tr><th class='bg-h1'>Rp</th><th class='bg-h1'>%</th><th class='bg-h2'>Rp</th><th class='bg-h2'>%</th></tr></thead><tbody>"
+
+            for _, r in df_hasil_pemda_ar.iterrows():
+                is_tot = r.get('is_total', False)
+                is_par = r.get('is_parent', False)
+                tr_cls = "class='bg-total'" if is_tot else ("class='bg-parent'" if is_par else "")
                 
-                ppt_stream = io.BytesIO()
-                prs.save(ppt_stream)
-                ppt_stream.seek(0)
-                
-                st.success("✅ File PPT berhasil dibuat!")
-                st.download_button("⬇️ Download File PPT", data=ppt_stream, file_name=f"Alokasi_Realisasi_{pilih_prov_ar}.pptx", mime="application/vnd.openxmlformats-officedocument.presentationml.presentation")
+                html_ar += f"<tr {tr_cls}><td class='text-left'>{r['Uraian']}</td>"
+                for thn in list_tahun:
+                    html_ar += f"<td>{r[f'A_{thn}']:,.0f}</td>"
+                    if thn != 2027:
+                        html_ar += f"<td>{r[f'P_{thn}']:,.0f}</td><td>{r[f'Pct_{thn}']:.2f}%</td>"
+                html_ar += "</tr>"
+            html_ar += "</tbody></table>"
+            
+            components.html(html_ar, height=600, scrolling=True)
+
+            if st.button("📊 Buat Slide PowerPoint (Per Pemda)"):
+                with st.spinner("Membuat file PPT..."):
+                    ppt_stream = generate_ppt_alokasi(df_hasil_pemda_ar, pilih_prov_ar, is_pemda_mode=True, pemda_name=pilih_pemda_ar)
+                    st.success("✅ File PPT berhasil dibuat!")
+                    st.download_button("⬇️ Download File PPT", data=ppt_stream, file_name=f"Alokasi_Pemda_{pilih_pemda_ar}.pptx", mime="application/vnd.openxmlformats-officedocument.presentationml.presentation", use_container_width=True)
+
 
 # ------------------------------------------
 # TAB 4: DATA MENTAH
