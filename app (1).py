@@ -124,7 +124,6 @@ def generate_pdf_kblb(df_pivot, pemda_name):
         pdf.ln()
     return bytes(pdf.output())
 
-# (Fungsi PPT sama seperti sebelumnya, disingkat agar kode tidak terlalu panjang)
 def generate_ppt_kblb_pemda(df_hasil, pemda_name):
     prs = Presentation()
     prs.slide_width = Inches(13.333)
@@ -263,6 +262,15 @@ def generate_ppt_alokasi(df_hasil, prov_name, is_pemda_mode=False, pemda_name=""
     ppt_stream.seek(0)
     return ppt_stream
 
+# Fungsi pembantu untuk membungkus tabel HTML agar bisa di-scroll tanpa st.components
+def render_html_table(html_content):
+    html_scroll = f"""
+    <div style="max-height: 600px; overflow-y: auto; overflow-x: auto;">
+        {html_content}
+    </div>
+    """
+    st.html(html_scroll)
+
 # ==========================================
 # 4. TABS
 # ==========================================
@@ -285,7 +293,7 @@ with tab1:
         if not df_alokasi.empty:
             agg_alokasi = df_alokasi.groupby('tahun')['nilai'].sum().reset_index()
             fig1 = px.bar(agg_alokasi, x='tahun', y='nilai', text_auto='.2s', template='plotly_dark')
-            st.plotly_chart(fig1, use_container_width=True)
+            st.plotly_chart(fig1, width='stretch')
         else:
             st.info("Data Alokasi tidak ditemukan.")
     with col2:
@@ -294,7 +302,7 @@ with tab1:
         if not df_kb.empty:
             agg_kb = df_kb.groupby('tahun')['nilai'].sum().reset_index()
             fig2 = px.bar(agg_kb, x='tahun', y='nilai', text_auto='.2s', template='plotly_dark', color_discrete_sequence=['#ff7f0e'])
-            st.plotly_chart(fig2, use_container_width=True)
+            st.plotly_chart(fig2, width='stretch')
         else:
             st.info("Data Sisa KB tidak ditemukan.")
 
@@ -359,7 +367,7 @@ with tab2:
             html += f"<tr class='total-row'><td colspan='2' class='text-left' style='text-align: center;'>JUMLAH</td>"
             html += f"<td>{hasil['KB_2023'].sum():,.0f}</td><td>{hasil['KB_2024'].sum():,.0f}</td><td>{hasil['KB_Total'].sum():,.0f}</td>"
             html += f"<td>{hasil['LB_2023'].sum():,.0f}</td><td>{hasil['LB_2024'].sum():,.0f}</td><td>{hasil['LB_Total'].sum():,.0f}</td></tr></tbody></table>"
-            components.html(html, height=800, scrolling=True)
+            render_html_table(html)
 
     with sub_tab2:
         st.subheader("Laporan Sisa KB & LB per Pemda (KMK 198/2026)")
@@ -431,7 +439,7 @@ with tab2:
                     html_kblb += f"<td>{val}</td>"
                 html_kblb += "</tr>"
             html_kblb += "</tbody></table>"
-            components.html(html_kblb, height=600, scrolling=True)
+            render_html_table(html_kblb)
             
             col_pdf, col_ppt = st.columns(2)
             with col_pdf:
@@ -525,7 +533,7 @@ with tab3:
                 html += f"<td>{row['A_2026']:,.0f}</td><td>{row['P_2026']:,.0f}</td><td>{row['Pct_2026']:.2f}%</td>"
                 html += f"<td>{row['A_2027']:,.0f}</td></tr>"
             html += "</tbody></table>"
-            components.html(html, height=600, scrolling=True)
+            render_html_table(html)
             
             if st.button("📊 Buat Slide PowerPoint (Per Provinsi)", key="btn_ppt_alokasi_prov"):
                 with st.spinner("Membuat file PPT..."):
@@ -592,7 +600,7 @@ with tab3:
                         html_ar += f"<td>{r[f'P_{thn}']:,.0f}</td><td>{r[f'Pct_{thn}']:.2f}%</td>"
                 html_ar += "</tr>"
             html_ar += "</tbody></table>"
-            components.html(html_ar, height=600, scrolling=True)
+            render_html_table(html_ar)
 
             if st.button("📊 Buat Slide PowerPoint (Per Pemda)", key="btn_ppt_alokasi_pemda"):
                 with st.spinner("Membuat file PPT..."):
@@ -635,16 +643,9 @@ with tab4:
                     if not all(col in new_data.columns for col in required_cols):
                         st.error(f"Kolom tidak lengkap! Kolom yang terbaca: {list(new_data.columns)}. Harus ada: {', '.join(required_cols)}")
                     else:
-                        # PERBAIKAN PARSING NILAI: Membersihkan titik/koma agar tidak menjadi 0
-                        def clean_nilai(val):
-                            if pd.isna(val): return 0
-                            if isinstance(val, (int, float)): return val
-                            val = str(val).strip()
-                            val = val.replace('.', '').replace(',', '.') # Ubah format Indonesia ke standar
-                            try: return float(val)
-                            except: return 0
-                            
-                        new_data['nilai'] = new_data['nilai'].apply(clean_nilai)
+                        # PERBAIKAN PARSING NILAI (Membersihkan format ribuan Indonesia)
+                        new_data['nilai'] = new_data['nilai'].astype(str).str.replace('.', '', regex=False).str.replace(',', '.', regex=False)
+                        new_data['nilai'] = pd.to_numeric(new_data['nilai'], errors='coerce').fillna(0)
                         new_data['tahun'] = pd.to_numeric(new_data['tahun'], errors='coerce').fillna(0).astype(int)
                         
                         if "Ganti Seluruh" in mode_upload:
@@ -677,37 +678,44 @@ with tab4:
                     data=f,
                     file_name="database_dbh_terbaru.db",
                     mime="application/x-sqlite3",
-                    use_container_width=True
+                    width='stretch'
                 )
 
     st.divider()
     
-    # FITUR BARU: TOMBOL DOWNLOAD SEMUA DATA UNTUK ANALISIS
     st.markdown("### 🔍 Analisis & Unduh Semua Data")
     st.write(f"Total baris saat ini: **{len(df):,}**")
-    st.info("Gunakan tombol di bawah ini untuk mengunduh seluruh isi database dan memeriksa secara manual data mana yang bernilai 0.")
+    st.info("Klik tombol di bawah ini untuk memproses file. Tombol unduh akan muncul setelah file siap (memakan waktu beberapa detik).")
     
-    col_csv, col_excel = st.columns(2)
-    with col_csv:
-        csv_data = df.to_csv(index=False).encode('utf-8')
-        st.download_button(
-            label="⬇️ Download Semua Data (CSV)",
-            data=csv_data,
-            file_name="database_dbh_lengkap.csv",
-            mime="text/csv",
-            use_container_width=True
-        )
-    with col_excel:
-        excel_buffer = io.BytesIO()
-        with pd.ExcelWriter(excel_buffer, engine='openpyxl') as writer:
-            df.to_excel(writer, index=False, sheet_name='Data_Mentah')
-        st.download_button(
-            label="⬇️ Download Semua Data (Excel)",
-            data=excel_buffer.getvalue(),
-            file_name="database_dbh_lengkap.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            use_container_width=True
-        )
+    if st.button("Siapkan File Download (CSV & Excel)", key="btn_siapkan_file"):
+        with st.spinner("Memproses file..."):
+            # Simpan ke session state agar tidak diproses ulang saat halaman refresh
+            st.session_state['csv_data'] = df.to_csv(index=False).encode('utf-8')
+            
+            excel_buffer = io.BytesIO()
+            with pd.ExcelWriter(excel_buffer, engine='openpyxl') as writer:
+                df.to_excel(writer, index=False, sheet_name='Data_Mentah')
+            st.session_state['excel_data'] = excel_buffer.getvalue()
+        st.success("✅ File siap diunduh!")
+        
+    if 'csv_data' in st.session_state and 'excel_data' in st.session_state:
+        col_csv, col_excel = st.columns(2)
+        with col_csv:
+            st.download_button(
+                label="⬇️ Download Semua Data (CSV)",
+                data=st.session_state['csv_data'],
+                file_name="database_dbh_lengkap.csv",
+                mime="text/csv",
+                width='stretch'
+            )
+        with col_excel:
+            st.download_button(
+                label="⬇️ Download Semua Data (Excel)",
+                data=st.session_state['excel_data'],
+                file_name="database_dbh_lengkap.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                width='stretch'
+            )
 
     st.markdown("### 📝 5 Baris Data Terakhir (Sebagai Acuan Update)")
-    st.dataframe(df.tail(5), use_container_width=True)
+    st.dataframe(df.tail(5), width='stretch')
