@@ -48,13 +48,12 @@ if not os.path.exists(DB):
                 with open(DB, 'wb') as f_out:
                     shutil.copyfileobj(f_in, f_out)
         except Exception as e:
-            st.error(f"❌ Gagal mengekstrak database. Pastikan file .gz valid. Error: {e}")
+            st.error(f"❌ Gagal mengekstrak database. Error: {e}")
             st.stop()
     else:
         st.error("❌ File database tidak ditemukan di GitHub.")
         st.stop()
 
-# FUNGSI PENGAMAN: Memastikan semua kolom yang dibutuhkan ada di DataFrame
 def ensure_columns(df):
     required_cols = ['tahun', 'siklus', 'namaprovinsi', 'pemda', 'level0', 'level1', 'level2', 'level3', 'uraian4', 'keterangan', 'nilai']
     for col in required_cols:
@@ -78,12 +77,11 @@ def fetch_data():
 if 'data_updated' not in st.session_state:
     st.session_state['data_updated'] = fetch_data()
 
-# Pastikan data di session state aman
 st.session_state['data_updated'] = ensure_columns(st.session_state['data_updated'])
 df = st.session_state['data_updated']
 
 # ==========================================
-# 3. FUNGSI BANTUAN (PDF & PPT & AUTO-DETECT)
+# 3. FUNGSI BANTUAN 
 # ==========================================
 def find_best_keterangan(df_subset, year, keywords):
     d_year = df_subset[df_subset['tahun'] == year]
@@ -126,6 +124,7 @@ def generate_pdf_kblb(df_pivot, pemda_name):
         pdf.ln()
     return bytes(pdf.output())
 
+# (Fungsi PPT sama seperti sebelumnya, disingkat agar kode tidak terlalu panjang)
 def generate_ppt_kblb_pemda(df_hasil, pemda_name):
     prs = Presentation()
     prs.slide_width = Inches(13.333)
@@ -636,7 +635,16 @@ with tab4:
                     if not all(col in new_data.columns for col in required_cols):
                         st.error(f"Kolom tidak lengkap! Kolom yang terbaca: {list(new_data.columns)}. Harus ada: {', '.join(required_cols)}")
                     else:
-                        new_data['nilai'] = pd.to_numeric(new_data['nilai'], errors='coerce').fillna(0)
+                        # PERBAIKAN PARSING NILAI: Membersihkan titik/koma agar tidak menjadi 0
+                        def clean_nilai(val):
+                            if pd.isna(val): return 0
+                            if isinstance(val, (int, float)): return val
+                            val = str(val).strip()
+                            val = val.replace('.', '').replace(',', '.') # Ubah format Indonesia ke standar
+                            try: return float(val)
+                            except: return 0
+                            
+                        new_data['nilai'] = new_data['nilai'].apply(clean_nilai)
                         new_data['tahun'] = pd.to_numeric(new_data['tahun'], errors='coerce').fillna(0).astype(int)
                         
                         if "Ganti Seluruh" in mode_upload:
@@ -673,6 +681,33 @@ with tab4:
                 )
 
     st.divider()
-    st.markdown("### 📝 5 Baris Data Terakhir (Sebagai Acuan Update)")
+    
+    # FITUR BARU: TOMBOL DOWNLOAD SEMUA DATA UNTUK ANALISIS
+    st.markdown("### 🔍 Analisis & Unduh Semua Data")
     st.write(f"Total baris saat ini: **{len(df):,}**")
+    st.info("Gunakan tombol di bawah ini untuk mengunduh seluruh isi database dan memeriksa secara manual data mana yang bernilai 0.")
+    
+    col_csv, col_excel = st.columns(2)
+    with col_csv:
+        csv_data = df.to_csv(index=False).encode('utf-8')
+        st.download_button(
+            label="⬇️ Download Semua Data (CSV)",
+            data=csv_data,
+            file_name="database_dbh_lengkap.csv",
+            mime="text/csv",
+            use_container_width=True
+        )
+    with col_excel:
+        excel_buffer = io.BytesIO()
+        with pd.ExcelWriter(excel_buffer, engine='openpyxl') as writer:
+            df.to_excel(writer, index=False, sheet_name='Data_Mentah')
+        st.download_button(
+            label="⬇️ Download Semua Data (Excel)",
+            data=excel_buffer.getvalue(),
+            file_name="database_dbh_lengkap.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True
+        )
+
+    st.markdown("### 📝 5 Baris Data Terakhir (Sebagai Acuan Update)")
     st.dataframe(df.tail(5), use_container_width=True)
