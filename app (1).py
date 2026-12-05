@@ -282,7 +282,6 @@ with tab1:
     col1, col2 = st.columns(2)
     with col1:
         st.markdown("**Total Alokasi Reguler DBH per Tahun**")
-        # Tambahkan .astype(str) untuk mencegah error jika tipe data bukan string
         df_alokasi = df[df['keterangan'].astype(str).str.contains('Alokasi DBH', case=False, na=False)]
         if not df_alokasi.empty:
             agg_alokasi = df_alokasi.groupby('tahun')['nilai'].sum().reset_index()
@@ -324,10 +323,10 @@ with tab2:
                 def_lb24 = find_best_keterangan(df_prov, 2024, ['LB', 'Penetapan LB'])
 
                 c1, c2, c3, c4 = st.columns(4)
-                ket_kb23 = c1.selectbox("SiSA KB s.d. TA 2023", opsi_ket, index=opsi_ket.index(def_kb23) if def_kb23 in opsi_ket else 0)
-                ket_kb24 = c2.selectbox("KB TA 2024", opsi_ket, index=opsi_ket.index(def_kb24) if def_kb24 in opsi_ket else 0)
-                ket_lb23 = c3.selectbox("SiSA LB s.d. TA 2023", opsi_ket, index=opsi_ket.index(def_lb23) if def_lb23 in opsi_ket else 0)
-                ket_lb24 = c4.selectbox("LB TA 2024", opsi_ket, index=opsi_ket.index(def_lb24) if def_lb24 in opsi_ket else 0)
+                ket_kb23 = c1.selectbox("SiSA KB s.d. TA 2023", opsi_ket, index=opsi_ket.index(def_kb23) if def_kb23 in opsi_ket else 0, key="kblb_prov_kb23")
+                ket_kb24 = c2.selectbox("KB TA 2024", opsi_ket, index=opsi_ket.index(def_kb24) if def_kb24 in opsi_ket else 0, key="kblb_prov_kb24")
+                ket_lb23 = c3.selectbox("SiSA LB s.d. TA 2023", opsi_ket, index=opsi_ket.index(def_lb23) if def_lb23 in opsi_ket else 0, key="kblb_prov_lb23")
+                ket_lb24 = c4.selectbox("LB TA 2024", opsi_ket, index=opsi_ket.index(def_lb24) if def_lb24 in opsi_ket else 0, key="kblb_prov_lb24")
 
             def get_sum(keterangan_target):
                 if not keterangan_target: return pd.Series(dtype=float)
@@ -367,7 +366,7 @@ with tab2:
         st.subheader("Laporan Sisa KB & LB per Pemda (KMK 198/2026)")
         semua_pemda = sorted(df['pemda'].dropna().unique())
         idx_pemda = next((i for i, p in enumerate(semua_pemda) if 'Indragiri Hulu' in str(p)), 0)
-        pilih_pemda = st.selectbox("Pilih Pemda (Kab/Kota/Provinsi):", semua_pemda, index=idx_pemda)
+        pilih_pemda = st.selectbox("Pilih Pemda (Kab/Kota/Provinsi):", semua_pemda, index=idx_pemda, key='pilih_pemda_kblb')
         df_pemda = df[(df['pemda'] == pilih_pemda) & (df['level0'] == 'DBH')].copy()
         
         if df_pemda.empty:
@@ -381,10 +380,10 @@ with tab2:
                 def_lb24 = find_best_keterangan(df_pemda, 2024, ['LB', 'Penetapan LB'])
 
                 c1, c2, c3, c4 = st.columns(4)
-                KET_KB_2023 = c1.selectbox("Sisa KB s.d. TA 2023", opsi_ket, index=opsi_ket.index(def_kb23) if def_kb23 in opsi_ket else 0)
-                KET_KB_2024 = c2.selectbox("KB TA 2024", opsi_ket, index=opsi_ket.index(def_kb24) if def_kb24 in opsi_ket else 0)
-                KET_LB_2023 = c3.selectbox("Sisa LB s.d. TA 2023", opsi_ket, index=opsi_ket.index(def_lb23) if def_lb23 in opsi_ket else 0)
-                KET_LB_2024 = c4.selectbox("LB TA 2024", opsi_ket, index=opsi_ket.index(def_lb24) if def_lb24 in opsi_ket else 0)
+                KET_KB_2023 = c1.selectbox("Sisa KB s.d. TA 2023", opsi_ket, index=opsi_ket.index(def_kb23) if def_kb23 in opsi_ket else 0, key="kblb_pemda_kb23")
+                KET_KB_2024 = c2.selectbox("KB TA 2024", opsi_ket, index=opsi_ket.index(def_kb24) if def_kb24 in opsi_ket else 0, key="kblb_pemda_kb24")
+                KET_LB_2023 = c3.selectbox("Sisa LB s.d. TA 2023", opsi_ket, index=opsi_ket.index(def_lb23) if def_lb23 in opsi_ket else 0, key="kblb_pemda_lb23")
+                KET_LB_2024 = c4.selectbox("LB TA 2024", opsi_ket, index=opsi_ket.index(def_lb24) if def_lb24 in opsi_ket else 0, key="kblb_pemda_lb24")
 
             def get_val(l1=None, l2=None, ket=None):
                 d = df_pemda
@@ -440,7 +439,7 @@ with tab2:
                 pdf_bytes = generate_pdf_kblb(df_hasil_pemda, pilih_pemda)
                 st.download_button("⬇️ Export Tabel ke PDF", data=pdf_bytes, file_name=f"KB_LB_{pilih_pemda}.pdf", mime="application/pdf", use_container_width=True)
             with col_ppt:
-                if st.button("📊 Buat Slide PowerPoint (.pptx)", use_container_width=True):
+                if st.button("📊 Buat Slide PowerPoint (.pptx)", key="btn_ppt_kblb_pemda", use_container_width=True):
                     with st.spinner("Membuat file PPT..."):
                         ppt_stream = generate_ppt_kblb_pemda(df_hasil_pemda, pilih_pemda)
                         st.success("✅ File PPT berhasil dibuat!")
@@ -529,7 +528,7 @@ with tab3:
             html += "</tbody></table>"
             components.html(html, height=600, scrolling=True)
             
-            if st.button("📊 Buat Slide PowerPoint (Per Provinsi)"):
+            if st.button("📊 Buat Slide PowerPoint (Per Provinsi)", key="btn_ppt_alokasi_prov"):
                 with st.spinner("Membuat file PPT..."):
                     ppt_stream = generate_ppt_alokasi(df_hasil, pilih_prov_ar, is_pemda_mode=False)
                     st.success("✅ File PPT berhasil dibuat!")
@@ -596,7 +595,7 @@ with tab3:
             html_ar += "</tbody></table>"
             components.html(html_ar, height=600, scrolling=True)
 
-            if st.button("📊 Buat Slide PowerPoint (Per Pemda)"):
+            if st.button("📊 Buat Slide PowerPoint (Per Pemda)", key="btn_ppt_alokasi_pemda"):
                 with st.spinner("Membuat file PPT..."):
                     ppt_stream = generate_ppt_alokasi(df_hasil_pemda_ar, pilih_prov_ar, is_pemda_mode=True, pemda_name=pilih_pemda_ar)
                     st.success("✅ File PPT berhasil dibuat!")
@@ -617,13 +616,14 @@ with tab4:
         mode_upload = st.radio(
             "Pilih Mode Upload:",
             ["Tambah/Perbarui Baris (Append/Update)", "Ganti Seluruh Data (Replace)"],
-            help="Pilih 'Append' jika Anda hanya menambah tahun baru atau memperbaiki data tertentu. Pilih 'Replace' jika ini adalah database yang benar-benar baru."
+            help="Pilih 'Append' jika Anda hanya menambah tahun baru atau memperbaiki data tertentu. Pilih 'Replace' jika ini adalah database yang benar-benar baru.",
+            key="mode_upload_radio"
         )
         
         uploaded_file = st.file_uploader("Pilih file CSV atau Excel", type=['csv', 'xlsx'], label_visibility="collapsed")
         
         if uploaded_file is not None:
-            if st.button("Proses Upload Data", use_container_width=True):
+            if st.button("Proses Upload Data", use_container_width=True, key="btn_proses_upload"):
                 try:
                     if uploaded_file.name.endswith('.csv'):
                         new_data = pd.read_csv(uploaded_file, sep=None, engine='python', encoding='utf-8-sig')
@@ -645,7 +645,6 @@ with tab4:
                             df_combined = pd.concat([df, new_data], ignore_index=True)
                             df_combined = df_combined.drop_duplicates(subset=['siklus', 'pemda', 'uraian4', 'tahun'], keep='last')
                         
-                        # PENTING: Panggil fungsi ensure_columns agar kolom keterangan/level dibuat kosong jika tidak ada
                         df_combined = ensure_columns(df_combined)
                         
                         conn = sqlite3.connect(DB)
