@@ -54,7 +54,6 @@ if not os.path.exists(DB):
         st.error("❌ File database tidak ditemukan di GitHub.")
         st.stop()
 
-# Fungsi untuk memuat data
 def fetch_data():
     conn = sqlite3.connect(DB)
     try:
@@ -74,7 +73,6 @@ def fetch_data():
     df['nilai'] = pd.to_numeric(df['nilai'], errors='coerce').fillna(0)
     return df
 
-# Load data pertama kali
 if 'data_updated' not in st.session_state:
     st.session_state['data_updated'] = fetch_data()
 
@@ -82,19 +80,15 @@ if 'data_updated' not in st.session_state:
 # 3. FUNGSI BANTUAN (PDF & PPT & AUTO-DETECT)
 # ==========================================
 def find_best_keterangan(df_subset, year, keywords):
-    """Mencari teks keterangan terbaik secara otomatis berdasarkan tahun dan kata kunci."""
     d_year = df_subset[df_subset['tahun'] == year]
     for kw in keywords:
-        # Cari yang ada tahun dan keyword-nya
         matches = d_year[d_year['keterangan'].str.contains(kw, case=False, na=False) & 
                          d_year['keterangan'].str.contains(str(year), na=False)]['keterangan'].unique()
         if len(matches) > 0:
-            # Prioritaskan yang nilainya tidak 0
             for m in matches:
                 if d_year[d_year['keterangan'] == m]['nilai'].sum() > 0:
                     return m
             return matches[0]
-    # Jika tidak ketemu, cari keyword saja tanpa tahun
     for kw in keywords:
         matches = d_year[d_year['keterangan'].str.contains(kw, case=False, na=False)]['keterangan'].unique()
         if len(matches) > 0:
@@ -135,7 +129,6 @@ def generate_ppt_kblb_pemda(df_hasil, pemda_name):
     prs.slide_width = Inches(13.333)
     prs.slide_height = Inches(7.5)
     slide = prs.slides.add_slide(prs.slide_layouts[5])
-    
     title = slide.shapes.title
     title.text = f"SISA KB dan SISA LB DBH {pemda_name.upper()}"
     title.text_frame.paragraphs[0].font.size = Pt(20)
@@ -143,8 +136,7 @@ def generate_ppt_kblb_pemda(df_hasil, pemda_name):
     title.text_frame.paragraphs[0].font.name = 'Arial'
     title.text_frame.paragraphs[0].alignment = PP_ALIGN.CENTER
     
-    rows = len(df_hasil) + 2
-    cols = 7
+    rows, cols = len(df_hasil) + 2, 7
     shape = slide.shapes.add_table(rows, cols, Inches(0.5), Inches(1.5), Inches(12.3), Inches(5.5))
     table = shape.table
     table.columns[0].width = Inches(3.3)
@@ -202,7 +194,6 @@ def generate_ppt_alokasi(df_hasil, prov_name, is_pemda_mode=False, pemda_name=""
     prs.slide_width = Inches(13.333)
     prs.slide_height = Inches(7.5)
     slide = prs.slides.add_slide(prs.slide_layouts[5])
-    
     title = slide.shapes.title
     title.text = f"ALOKASI & REALISASI PENYALURAN DANA BAGI HASIL {pemda_name.upper()}" if is_pemda_mode else f"ALOKASI DAN REALISASI DBH PROVINSI {prov_name.upper()}"
     title.text_frame.paragraphs[0].font.size = Pt(18)
@@ -210,8 +201,7 @@ def generate_ppt_alokasi(df_hasil, prov_name, is_pemda_mode=False, pemda_name=""
     title.text_frame.paragraphs[0].font.name = 'Arial'
     title.text_frame.paragraphs[0].alignment = PP_ALIGN.CENTER
     
-    rows = len(df_hasil) + 3
-    cols = 8
+    rows, cols = len(df_hasil) + 3, 8
     shape = slide.shapes.add_table(rows, cols, Inches(0.2), Inches(1.2), Inches(12.9), Inches(5.8))
     table = shape.table
     table.columns[0].width = Inches(2.9)
@@ -237,23 +227,18 @@ def generate_ppt_alokasi(df_hasil, prov_name, is_pemda_mode=False, pemda_name=""
 
     style_cell_alokasi(table.cell(0, 0), "Uraian" if is_pemda_mode else "PEMERINTAH DAERAH", is_header=True, align=PP_ALIGN.CENTER)
     table.cell(0, 0).merge(table.cell(1, 0))
-    
     style_cell_alokasi(table.cell(0, 1), "2025", is_header=True, align=PP_ALIGN.CENTER, bg_hex=RGBColor(255, 204, 153))
     table.cell(0, 1).merge(table.cell(0, 3))
-    
     style_cell_alokasi(table.cell(0, 4), "2026", is_header=True, align=PP_ALIGN.CENTER, bg_hex=RGBColor(153, 204, 255))
     table.cell(0, 4).merge(table.cell(0, 6))
-    
     style_cell_alokasi(table.cell(0, 7), "2027", is_header=True, align=PP_ALIGN.CENTER, bg_hex=RGBColor(255, 204, 153))
     
     style_cell_alokasi(table.cell(1, 1), "Alokasi", is_header=True, align=PP_ALIGN.CENTER, bg_hex=RGBColor(255, 204, 153))
     style_cell_alokasi(table.cell(1, 2), "Penyaluran", is_header=True, align=PP_ALIGN.CENTER, bg_hex=RGBColor(255, 204, 153))
     style_cell_alokasi(table.cell(1, 3), "%", is_header=True, align=PP_ALIGN.CENTER, bg_hex=RGBColor(255, 204, 153))
-    
     style_cell_alokasi(table.cell(1, 4), "Alokasi", is_header=True, align=PP_ALIGN.CENTER, bg_hex=RGBColor(153, 204, 255))
     style_cell_alokasi(table.cell(1, 5), "Penyaluran", is_header=True, align=PP_ALIGN.CENTER, bg_hex=RGBColor(153, 204, 255))
     style_cell_alokasi(table.cell(1, 6), "%", is_header=True, align=PP_ALIGN.CENTER, bg_hex=RGBColor(153, 204, 255))
-    
     style_cell_alokasi(table.cell(1, 7), "Alokasi", is_header=True, align=PP_ALIGN.CENTER, bg_hex=RGBColor(255, 204, 153))
     table.cell(1, 7).merge(table.cell(1, 7))
     
@@ -325,7 +310,6 @@ with tab2:
         semua_prov = sorted(df['namaprovinsi'].dropna().unique())
         idx_jateng = semua_prov.index("Jawa Tengah") if "Jawa Tengah" in semua_prov else 0
         pilih_prov_kblb = st.selectbox("Pilih Provinsi:", semua_prov, index=idx_jateng, key='prov_kblb')
-        
         df_prov = df[(df['namaprovinsi'] == pilih_prov_kblb) & (df['level0'] == 'DBH')].copy()
         
         if df_prov.empty:
@@ -333,7 +317,6 @@ with tab2:
         else:
             with st.expander("⚙️ Pengaturan Teks Transaksi KB/LB"):
                 opsi_ket = sorted(df_prov['keterangan'].dropna().unique())
-                
                 def_kb23 = find_best_keterangan(df_prov, 2023, ['Sisa KB'])
                 def_kb24 = find_best_keterangan(df_prov, 2024, ['KB', 'Penetapan KB'])
                 def_lb23 = find_best_keterangan(df_prov, 2023, ['Sisa LB'])
@@ -359,15 +342,12 @@ with tab2:
             hasil = hasil.reset_index().rename(columns={'index': 'pemda'})
             hasil['is_prov'] = hasil['pemda'].str.contains('Provinsi', case=False, na=False)
             hasil = hasil.sort_values(by=['is_prov', 'pemda'], ascending=[False, True]).drop(columns=['is_prov'])
-
             hasil['KB_Total'] = hasil['KB_2023'] + hasil['KB_2024']
             hasil['LB_Total'] = hasil['LB_2023'] + hasil['LB_2024']
             hasil.insert(0, 'No', range(1, len(hasil) + 1))
 
             css = "<style>.custom-table { width: 100%; border-collapse: collapse; font-family: 'Inter', sans-serif; font-size: 13px; background-color: white; color: black; } .custom-table th, .custom-table td { border: 1px solid #000; padding: 6px 8px; } .custom-table th { background-color: #d9e1f2; text-align: center; font-weight: 700; vertical-align: middle; } .custom-table td { text-align: right; } .custom-table td.text-left { text-align: left; } .custom-table tr:nth-child(even) { background-color: #f2f2f2; } .total-row { background-color: #d9e1f2 !important; font-weight: 700; }</style>"
-            
-            html = css + "<table class='custom-table'><thead>"
-            html += "<tr><th rowspan='3'>No</th><th rowspan='3'>Pemerintah Daerah</th><th colspan='3'>Kurang Bayar</th><th colspan='3'>Lebih Bayar</th></tr>"
+            html = css + "<table class='custom-table'><thead><tr><th rowspan='3'>No</th><th rowspan='3'>Pemerintah Daerah</th><th colspan='3'>Kurang Bayar</th><th colspan='3'>Lebih Bayar</th></tr>"
             html += "<tr><th>SiSA KB s.d. TA 2023</th><th>KB TA 2024</th><th>KB s.d. TA 2024</th><th>SiSA LB s.d. TA 2023</th><th>LB TA 2024</th><th>LB s.d. TA 2024</th></tr></thead><tbody>"
             
             for _, row in hasil.iterrows():
@@ -387,7 +367,6 @@ with tab2:
         semua_pemda = sorted(df['pemda'].dropna().unique())
         idx_pemda = next((i for i, p in enumerate(semua_pemda) if 'Indragiri Hulu' in str(p)), 0)
         pilih_pemda = st.selectbox("Pilih Pemda (Kab/Kota/Provinsi):", semua_pemda, index=idx_pemda)
-        
         df_pemda = df[(df['pemda'] == pilih_pemda) & (df['level0'] == 'DBH')].copy()
         
         if df_pemda.empty:
@@ -414,67 +393,34 @@ with tab2:
                 val = d['nilai'].sum()
                 return 0 if pd.isna(val) else val
 
-            hierarchy = [
-                {'l1': 'Pajak', 'l2s': ['PPh', 'PBB', 'CHT']},
-                {'l1': 'SDA', 'l2s': ['Migas', 'Minerba', 'Panas Bumi', 'Kehutanan', 'Perikanan']},
-                {'l1': 'Lainnya', 'l2s': ['Sawit', 'Perkebunan Sawit']}
-            ]
-
+            hierarchy = [{'l1': 'Pajak', 'l2s': ['PPh', 'PBB', 'CHT']}, {'l1': 'SDA', 'l2s': ['Migas', 'Minerba', 'Panas Bumi', 'Kehutanan', 'Perikanan']}, {'l1': 'Lainnya', 'l2s': ['Sawit', 'Perkebunan Sawit']}]
             rows = []
             for h in hierarchy:
                 kb23 = get_val(l1=h['l1'], ket=KET_KB_2023)
                 kb24 = get_val(l1=h['l1'], ket=KET_KB_2024)
                 lb23 = get_val(l1=h['l1'], ket=KET_LB_2023)
                 lb24 = get_val(l1=h['l1'], ket=KET_LB_2024)
-                
-                rows.append({
-                    'Jenis DBH': h['l1'], 'KB 2023': kb23, 'KB 2024': kb24, 'KB Total': kb23 + kb24,
-                    'LB 2023': lb23, 'LB 2024': lb24, 'LB Total': lb23 + lb24, 'is_parent': True
-                })
+                rows.append({'Jenis DBH': h['l1'], 'KB 2023': kb23, 'KB 2024': kb24, 'KB Total': kb23 + kb24, 'LB 2023': lb23, 'LB 2024': lb24, 'LB Total': lb23 + lb24, 'is_parent': True})
 
                 for l2 in h['l2s']:
                     kb23_c = get_val(l1=h['l1'], l2=l2, ket=KET_KB_2023)
                     kb24_c = get_val(l1=h['l1'], l2=l2, ket=KET_KB_2024)
                     lb23_c = get_val(l1=h['l1'], l2=l2, ket=KET_LB_2023)
                     lb24_c = get_val(l1=h['l1'], l2=l2, ket=KET_LB_2024)
-
                     display_name = 'Perkebunan Sawit' if l2 in ['Sawit', 'Perkebunan Sawit'] else l2
                     if any(r['Jenis DBH'] == display_name for r in rows): continue
-
-                    rows.append({
-                        'Jenis DBH': display_name, 'KB 2023': kb23_c, 'KB 2024': kb24_c, 'KB Total': kb23_c + kb24_c,
-                        'LB 2023': lb23_c, 'LB 2024': lb24_c, 'LB Total': lb23_c + lb24_c, 'is_parent': False
-                    })
+                    rows.append({'Jenis DBH': display_name, 'KB 2023': kb23_c, 'KB 2024': kb24_c, 'KB Total': kb23_c + kb24_c, 'LB 2023': lb23_c, 'LB 2024': lb24_c, 'LB Total': lb23_c + lb24_c, 'is_parent': False})
 
             tot_kb23 = sum(r['KB 2023'] for r in rows if r['is_parent'])
             tot_kb24 = sum(r['KB 2024'] for r in rows if r['is_parent'])
             tot_lb23 = sum(r['LB 2023'] for r in rows if r['is_parent'])
             tot_lb24 = sum(r['LB 2024'] for r in rows if r['is_parent'])
-
-            rows.append({
-                'Jenis DBH': 'Total', 'KB 2023': tot_kb23, 'KB 2024': tot_kb24, 'KB Total': tot_kb23 + tot_kb24,
-                'LB 2023': tot_lb23, 'LB 2024': tot_lb24, 'LB Total': tot_lb23 + tot_lb24, 'is_parent': False, 'is_total': True
-            })
+            rows.append({'Jenis DBH': 'Total', 'KB 2023': tot_kb23, 'KB 2024': tot_kb24, 'KB Total': tot_kb23 + tot_kb24, 'LB 2023': tot_lb23, 'LB 2024': tot_lb24, 'LB Total': tot_lb23 + tot_lb24, 'is_parent': False, 'is_total': True})
 
             df_hasil_pemda = pd.DataFrame(rows)
-            css_kblb = """
-            <style>
-            .tbl-kblb { width: 100%; border-collapse: collapse; font-family: 'Inter', sans-serif; font-size: 13px; background-color: white; color: black; }
-            .tbl-kblb th, .tbl-kblb td { border: 1px solid #000; padding: 8px; }
-            .tbl-kblb th { text-align: center; font-weight: bold; vertical-align: middle; }
-            .tbl-kblb td { text-align: right; }
-            .tbl-kblb td.text-left { text-align: left; }
-            .bg-kb { background-color: #92d050; }
-            .bg-lb { background-color: #9bc2e6; }
-            .bg-title { background-color: #d9d9d9; }
-            .bg-parent { background-color: #fff2cc; font-weight: bold; }
-            .bg-total { background-color: #d9d9d9; font-weight: bold; }
-            </style>
-            """
-            html_kblb = css_kblb + "<table class='tbl-kblb'><thead>"
-            html_kblb += "<tr><th rowspan='2' class='bg-title' style='width: 25%;'>Jenis DBH</th><th colspan='3' class='bg-kb'>Kurang Bayar (KB)</th><th colspan='3' class='bg-lb'>Lebih Bayar (LB)</th></tr>"
-            html_kblb += "<tr><th class='bg-kb'>Sisa KB s.d. TA 2023</th><th class='bg-kb'>KB TA 2024</th><th class='bg-kb'>KB s.d. TA 2024</th>"
-            html_kblb += "<th class='bg-lb'>Sisa LB s.d. TA 2023</th><th class='bg-lb'>LB TA 2024</th><th class='bg-lb'>LB s.d. TA 2024</th></tr></thead><tbody>"
+            css_kblb = "<style>.tbl-kblb { width: 100%; border-collapse: collapse; font-family: 'Inter', sans-serif; font-size: 13px; background-color: white; color: black; } .tbl-kblb th, .tbl-kblb td { border: 1px solid #000; padding: 8px; } .tbl-kblb th { text-align: center; font-weight: bold; vertical-align: middle; } .tbl-kblb td { text-align: right; } .tbl-kblb td.text-left { text-align: left; } .bg-kb { background-color: #92d050; } .bg-lb { background-color: #9bc2e6; } .bg-title { background-color: #d9d9d9; } .bg-parent { background-color: #fff2cc; font-weight: bold; } .bg-total { background-color: #d9d9d9; font-weight: bold; }</style>"
+            html_kblb = css_kblb + "<table class='tbl-kblb'><thead><tr><th rowspan='2' class='bg-title' style='width: 25%;'>Jenis DBH</th><th colspan='3' class='bg-kb'>Kurang Bayar (KB)</th><th colspan='3' class='bg-lb'>Lebih Bayar (LB)</th></tr>"
+            html_kblb += "<tr><th class='bg-kb'>Sisa KB s.d. TA 2023</th><th class='bg-kb'>KB TA 2024</th><th class='bg-kb'>KB s.d. TA 2024</th><th class='bg-lb'>Sisa LB s.d. TA 2023</th><th class='bg-lb'>LB TA 2024</th><th class='bg-lb'>LB s.d. TA 2024</th></tr></thead><tbody>"
             
             for _, r in df_hasil_pemda.iterrows():
                 is_tot = r.get('is_total', False)
@@ -486,7 +432,6 @@ with tab2:
                     html_kblb += f"<td>{val}</td>"
                 html_kblb += "</tr>"
             html_kblb += "</tbody></table>"
-            
             components.html(html_kblb, height=600, scrolling=True)
             
             col_pdf, col_ppt = st.columns(2)
@@ -501,7 +446,7 @@ with tab2:
                         st.download_button("⬇️ Download File PPT", data=ppt_stream, file_name=f"KB_LB_{pilih_pemda}.pptx", mime="application/vnd.openxmlformats-officedocument.presentationml.presentation", use_container_width=True)
 
 # ------------------------------------------
-# TAB 3: ALOKASI & REALISASI (FIXED AUTO-DETECT)
+# TAB 3: ALOKASI & REALISASI
 # ------------------------------------------
 with tab3:
     st.subheader("Laporan Alokasi dan Realisasi DBH")
@@ -568,21 +513,14 @@ with tab3:
             df_hasil = pd.concat([df_hasil, pd.DataFrame([total_row])], ignore_index=True)
 
             css = "<style>.custom-table { width: 100%; border-collapse: collapse; font-family: 'Inter', sans-serif; font-size: 12px; background-color: white; color: black; } .custom-table th, .custom-table td { border: 1px solid #000; padding: 6px 8px; } .custom-table th { background-color: #d9e1f2; text-align: center; font-weight: 700; vertical-align: middle; } .custom-table td { text-align: right; } .custom-table td.text-left { text-align: left; } .custom-table tr:nth-child(even) { background-color: #f2f2f2; } .total-row { background-color: #d9e1f2 !important; font-weight: 700; }</style>"
-            
-            html = css + "<table class='custom-table'><thead>"
-            html += "<tr><th rowspan='3' style='width:200px;'>PEMERINTAH DAERAH</th>"
-            html += "<th colspan='3'>2025</th><th colspan='3'>2026</th><th colspan='1'>2027</th>"
-            html += "</tr><tr>"
-            html += "<th rowspan='2'>Alokasi</th><th colspan='2'>Penyaluran</th>"
-            html += "<th rowspan='2'>Alokasi</th><th colspan='2'>Penyaluran</th>"
-            html += "<th rowspan='2'>Alokasi</th>"
-            html += "</tr><tr><th>Reguler</th><th>%</th><th>Reguler</th><th>%</th></tr></thead><tbody>"
+            html = css + "<table class='custom-table'><thead><tr><th rowspan='3' style='width:200px;'>PEMERINTAH DAERAH</th><th colspan='3'>2025</th><th colspan='3'>2026</th><th colspan='1'>2027</th></tr>"
+            html += "<tr><th rowspan='2'>Alokasi</th><th colspan='2'>Penyaluran</th><th rowspan='2'>Alokasi</th><th colspan='2'>Penyaluran</th><th rowspan='2'>Alokasi</th></tr>"
+            html += "<tr><th>Reguler</th><th>%</th><th>Reguler</th><th>%</th></tr></thead><tbody>"
 
             for _, row in df_hasil.iterrows():
                 is_total = row['pemda'] == 'JUMLAH'
                 tr_class = "class='total-row'" if is_total else ""
                 style_prov = "style='font-weight:bold; background-color:#e6f0ff;'" if "Provinsi" in str(row['pemda']) else ""
-                
                 html += f"<tr {tr_class}><td class='text-left' {style_prov}>{row['pemda']}</td>"
                 html += f"<td>{row['A_2025']:,.0f}</td><td>{row['P_2025']:,.0f}</td><td>{row['Pct_2025']:.2f}%</td>"
                 html += f"<td>{row['A_2026']:,.0f}</td><td>{row['P_2026']:,.0f}</td><td>{row['Pct_2026']:.2f}%</td>"
@@ -611,12 +549,7 @@ with tab3:
                 val = d['nilai'].sum()
                 return 0 if pd.isna(val) else val
 
-            hierarchy = [
-                {'l1': 'Pajak', 'l2s': ['PPh', 'PBB', 'CHT']},
-                {'l1': 'SDA', 'l2s': ['Migas', 'Minerba', 'Panas Bumi', 'Kehutanan', 'Perikanan']},
-                {'l1': 'Lainnya', 'l2s': ['Sawit', 'Perkebunan Sawit']}
-            ]
-
+            hierarchy = [{'l1': 'Pajak', 'l2s': ['PPh', 'PBB', 'CHT']}, {'l1': 'SDA', 'l2s': ['Migas', 'Minerba', 'Panas Bumi', 'Kehutanan', 'Perikanan']}, {'l1': 'Lainnya', 'l2s': ['Sawit', 'Perkebunan Sawit']}]
             rows_pemda = []
             for h in hierarchy:
                 row_p = {'Uraian': h['l1'], 'is_parent': True}
@@ -629,7 +562,6 @@ with tab3:
                 for l2 in h['l2s']:
                     display_name = 'Perkebunan Sawit' if l2 in ['Sawit', 'Perkebunan Sawit'] else l2
                     if any(r['Uraian'] == display_name for r in rows_pemda): continue
-                    
                     row_c = {'Uraian': display_name, 'is_parent': False}
                     for thn in list_tahun:
                         row_c[f'A_{thn}'] = get_val_hierarchy(h['l1'], l2, thn, 'alokasi')
@@ -645,23 +577,9 @@ with tab3:
             rows_pemda.append(row_t)
 
             df_hasil_pemda_ar = pd.DataFrame(rows_pemda)
-            css_pemda_ar = """
-            <style>
-            .tbl-ar { width: 100%; border-collapse: collapse; font-family: 'Inter', sans-serif; font-size: 12px; background-color: white; color: black; }
-            .tbl-ar th, .tbl-ar td { border: 1px solid #000; padding: 6px 8px; }
-            .tbl-ar th { text-align: center; font-weight: bold; vertical-align: middle; }
-            .tbl-ar td { text-align: right; }
-            .tbl-ar td.text-left { text-align: left; }
-            .bg-h1 { background-color: #ffcc99; } .bg-h2 { background-color: #99ccff; } .bg-h3 { background-color: #ffcc99; }
-            .bg-parent { background-color: #fff2cc; font-weight: bold; }
-            .bg-total { background-color: #d9d9d9; font-weight: bold; }
-            </style>
-            """
-            html_ar = css_pemda_ar + "<table class='tbl-ar'><thead>"
-            html_ar += "<tr><th rowspan='3' class='bg-h1'>Uraian</th><th colspan='3' class='bg-h1'>2025</th><th colspan='3' class='bg-h2'>2026</th><th colspan='1' class='bg-h3'>2027</th></tr>"
-            html_ar += "<tr><th rowspan='2' class='bg-h1'>Alokasi</th><th colspan='2' class='bg-h1'>Penyaluran</th>"
-            html_ar += "<th rowspan='2' class='bg-h2'>Alokasi</th><th colspan='2' class='bg-h2'>Penyaluran</th>"
-            html_ar += "<th rowspan='2' class='bg-h3'>Alokasi</th></tr>"
+            css_pemda_ar = "<style>.tbl-ar { width: 100%; border-collapse: collapse; font-family: 'Inter', sans-serif; font-size: 12px; background-color: white; color: black; } .tbl-ar th, .tbl-ar td { border: 1px solid #000; padding: 6px 8px; } .tbl-ar th { text-align: center; font-weight: bold; vertical-align: middle; } .tbl-ar td { text-align: right; } .tbl-ar td.text-left { text-align: left; } .bg-h1 { background-color: #ffcc99; } .bg-h2 { background-color: #99ccff; } .bg-h3 { background-color: #ffcc99; } .bg-parent { background-color: #fff2cc; font-weight: bold; } .bg-total { background-color: #d9d9d9; font-weight: bold; }</style>"
+            html_ar = css_pemda_ar + "<table class='tbl-ar'><thead><tr><th rowspan='3' class='bg-h1'>Uraian</th><th colspan='3' class='bg-h1'>2025</th><th colspan='3' class='bg-h2'>2026</th><th colspan='1' class='bg-h3'>2027</th></tr>"
+            html_ar += "<tr><th rowspan='2' class='bg-h1'>Alokasi</th><th colspan='2' class='bg-h1'>Penyaluran</th><th rowspan='2' class='bg-h2'>Alokasi</th><th colspan='2' class='bg-h2'>Penyaluran</th><th rowspan='2' class='bg-h3'>Alokasi</th></tr>"
             html_ar += "<tr><th class='bg-h1'>Rp</th><th class='bg-h1'>%</th><th class='bg-h2'>Rp</th><th class='bg-h2'>%</th></tr></thead><tbody>"
 
             for _, r in df_hasil_pemda_ar.iterrows():
@@ -684,48 +602,63 @@ with tab3:
                     st.download_button("⬇️ Download File PPT", data=ppt_stream, file_name=f"Alokasi_Pemda_{pilih_pemda_ar}.pptx", mime="application/vnd.openxmlformats-officedocument.presentationml.presentation", use_container_width=True)
 
 # ------------------------------------------
-# TAB 4: DATA MENTAH & UPDATE (FITUR BARU)
+# TAB 4: DATA MENTAH & UPDATE
 # ------------------------------------------
 with tab4:
     st.subheader("📋 Data Mentah & Pembaruan Database")
     
-    # Layout 2 kolom untuk Upload & Download
     col_upload, col_download = st.columns(2)
     
     with col_upload:
         st.markdown("### 📤 Upload Data Baru")
         st.info("Unggah file CSV/Excel dengan kolom: `siklus, pemda, uraian4, nilai, tanggal, tahun`.")
+        
+        # TAMBAHAN: Pilihan Mode Upload
+        mode_upload = st.radio(
+            "Pilih Mode Upload:",
+            ["Tambah/Perbarui Baris (Append/Update)", "Ganti Seluruh Data (Replace)"],
+            help="Pilih 'Append' jika Anda hanya menambah tahun baru atau memperbaiki data tertentu. Pilih 'Replace' jika ini adalah database yang benar-benar baru."
+        )
+        
         uploaded_file = st.file_uploader("Pilih file CSV atau Excel", type=['csv', 'xlsx'], label_visibility="collapsed")
         
         if uploaded_file is not None:
             if st.button("Proses Upload Data", use_container_width=True):
                 try:
+                    # MEMPERBAIKI CARA BACA: Deteksi separator (koma/titik koma) & encoding
                     if uploaded_file.name.endswith('.csv'):
-                        new_data = pd.read_csv(uploaded_file)
+                        new_data = pd.read_csv(uploaded_file, sep=None, engine='python', encoding='utf-8-sig')
                     else:
                         new_data = pd.read_excel(uploaded_file)
                     
+                    # MEMBERSIHKAN NAMA KOLOM: Hapus spasi tersembunyi dan ubah ke huruf kecil
+                    new_data.columns = [str(c).strip().lower().replace(' ', '_').replace('\ufeff', '') for c in new_data.columns]
+                    
                     required_cols = ['siklus', 'pemda', 'uraian4', 'nilai', 'tanggal', 'tahun']
                     if not all(col in new_data.columns for col in required_cols):
-                        st.error(f"Kolom tidak lengkap! Harus ada: {', '.join(required_cols)}")
+                        st.error(f"Kolom tidak lengkap! Kolom yang terbaca: {list(new_data.columns)}. Harus ada: {', '.join(required_cols)}")
                     else:
-                        new_data['nilai'] = pd.to_numeric(new_data['nilai'], errors='coerce')
+                        new_data['nilai'] = pd.to_numeric(new_data['nilai'], errors='coerce').fillna(0)
                         new_data['tahun'] = pd.to_numeric(new_data['tahun'], errors='coerce').fillna(0).astype(int)
                         
-                        # Gabungkan dan hapus duplikat
-                        df_combined = pd.concat([df, new_data], ignore_index=True)
-                        df_combined = df_combined.drop_duplicates(subset=['siklus', 'pemda', 'uraian4', 'tahun'], keep='last')
+                        # LOGIKA APPEND VS REPLACE
+                        if "Ganti Seluruh" in mode_upload:
+                            df_combined = new_data.copy()
+                        else:
+                            df_combined = pd.concat([df, new_data], ignore_index=True)
+                            # Hapus duplikat berdasarkan kunci unik (ambil data terbaru)
+                            df_combined = df_combined.drop_duplicates(subset=['siklus', 'pemda', 'uraian4', 'tahun'], keep='last')
                         
                         # Simpan ke SQLite lokal
                         conn = sqlite3.connect(DB)
                         df_combined.to_sql('database_utama', conn, if_exists='replace', index=False)
                         conn.close()
                         
-                        # Update session state & bersihkan cache
+                        # Update session state & bersihkan cache agar langsung tampil
                         st.session_state['data_updated'] = df_combined
                         st.cache_data.clear()
                         
-                        st.success("✅ Data berhasil ditambahkan ke memori sementara!")
+                        st.success(f"✅ Berhasil! Total baris di database sekarang: {len(df_combined):,}")
                         st.rerun()
                 except Exception as e:
                     st.error(f"Error: {e}")
