@@ -3,3 +3,4 @@ pandas
 plotly
 python-pptx
 fpdf2
+openpyxl
