@@ -649,11 +649,26 @@ with tab4:
                         
                         if "Ganti Seluruh" in mode_upload:
                             df_combined = new_data.copy()
+                            df_combined = ensure_columns(df_combined)
                         else:
-                            df_combined = pd.concat([df, new_data], ignore_index=True)
-                            df_combined = df_combined.drop_duplicates(subset=['siklus', 'pemda', 'uraian4', 'tahun'], keep='last')
-                        
-                        df_combined = ensure_columns(df_combined)
+                            # PERBAIKAN LOGIKA APPEND: Gunakan update() agar kolom keterangan tidak hilang
+                            keys = ['siklus', 'pemda', 'uraian4', 'tahun']
+                            
+                            df_old = df.set_index(keys)
+                            df_new = new_data.set_index(keys)
+                            
+                            # Hapus duplikat di data baru (jika ada)
+                            df_new = df_new[~df_new.index.duplicated(keep='last')]
+                            
+                            # Update nilai yang sudah ada
+                            df_old.update(df_new)
+                            
+                            # Tambahkan baris yang benar-benar baru
+                            new_rows = df_new[~df_new.index.isin(df_old.index)]
+                            
+                            # Gabungkan kembali
+                            df_combined = pd.concat([df_old, new_rows]).reset_index()
+                            df_combined = ensure_columns(df_combined)
                         
                         conn = sqlite3.connect(DB)
                         df_combined.to_sql('database_utama', conn, if_exists='replace', index=False)
@@ -688,7 +703,6 @@ with tab4:
     
     if st.button("Siapkan File Download (Compressed CSV)", key="btn_siapkan_file"):
         with st.spinner("Memproses dan mengompres file..."):
-            # Menggunakan kompresi GZIP untuk menghemat memori
             csv_buffer = io.BytesIO()
             df.to_csv(csv_buffer, index=False, compression='gzip')
             st.session_state['csv_gz_data'] = csv_buffer.getvalue()
