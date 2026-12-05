@@ -54,6 +54,16 @@ if not os.path.exists(DB):
         st.error("❌ File database tidak ditemukan di GitHub.")
         st.stop()
 
+# FUNGSI PENGAMAN: Memastikan semua kolom yang dibutuhkan ada di DataFrame
+def ensure_columns(df):
+    required_cols = ['tahun', 'siklus', 'namaprovinsi', 'pemda', 'level0', 'level1', 'level2', 'level3', 'uraian4', 'keterangan', 'nilai']
+    for col in required_cols:
+        if col not in df.columns:
+            df[col] = "" 
+    df['tahun'] = pd.to_numeric(df['tahun'], errors='coerce').fillna(0).astype(int)
+    df['nilai'] = pd.to_numeric(df['nilai'], errors='coerce').fillna(0)
+    return df
+
 def fetch_data():
     conn = sqlite3.connect(DB)
     try:
@@ -63,18 +73,14 @@ def fetch_data():
         st.error(f"❌ Tabel 'database_utama' tidak ditemukan.")
         st.stop()
     conn.close()
-    
-    required_cols = ['tahun', 'siklus', 'namaprovinsi', 'pemda', 'level0', 'level1', 'level2', 'level3', 'uraian4', 'keterangan', 'nilai']
-    for col in required_cols:
-        if col not in df.columns:
-            df[col] = "" 
-            
-    df['tahun'] = pd.to_numeric(df['tahun'], errors='coerce').fillna(0).astype(int)
-    df['nilai'] = pd.to_numeric(df['nilai'], errors='coerce').fillna(0)
-    return df
+    return ensure_columns(df)
 
 if 'data_updated' not in st.session_state:
     st.session_state['data_updated'] = fetch_data()
+
+# Pastikan data di session state aman
+st.session_state['data_updated'] = ensure_columns(st.session_state['data_updated'])
+df = st.session_state['data_updated']
 
 # ==========================================
 # 3. FUNGSI BANTUAN (PDF & PPT & AUTO-DETECT)
@@ -82,16 +88,12 @@ if 'data_updated' not in st.session_state:
 def find_best_keterangan(df_subset, year, keywords):
     d_year = df_subset[df_subset['tahun'] == year]
     for kw in keywords:
-        matches = d_year[d_year['keterangan'].str.contains(kw, case=False, na=False) & 
-                         d_year['keterangan'].str.contains(str(year), na=False)]['keterangan'].unique()
+        matches = d_year[d_year['keterangan'].astype(str).str.contains(kw, case=False, na=False) & 
+                         d_year['keterangan'].astype(str).str.contains(str(year), na=False)]['keterangan'].unique()
         if len(matches) > 0:
             for m in matches:
                 if d_year[d_year['keterangan'] == m]['nilai'].sum() > 0:
                     return m
-            return matches[0]
-    for kw in keywords:
-        matches = d_year[d_year['keterangan'].str.contains(kw, case=False, na=False)]['keterangan'].unique()
-        if len(matches) > 0:
             return matches[0]
     return ""
 
@@ -272,8 +274,6 @@ tab1, tab2, tab3, tab4 = st.tabs([
     "📋 Data Mentah & Update"
 ])
 
-df = st.session_state['data_updated']
-
 # ------------------------------------------
 # TAB 1: CHART
 # ------------------------------------------
@@ -282,7 +282,8 @@ with tab1:
     col1, col2 = st.columns(2)
     with col1:
         st.markdown("**Total Alokasi Reguler DBH per Tahun**")
-        df_alokasi = df[df['keterangan'].str.contains('Alokasi DBH', case=False, na=False)]
+        # Tambahkan .astype(str) untuk mencegah error jika tipe data bukan string
+        df_alokasi = df[df['keterangan'].astype(str).str.contains('Alokasi DBH', case=False, na=False)]
         if not df_alokasi.empty:
             agg_alokasi = df_alokasi.groupby('tahun')['nilai'].sum().reset_index()
             fig1 = px.bar(agg_alokasi, x='tahun', y='nilai', text_auto='.2s', template='plotly_dark')
@@ -291,7 +292,7 @@ with tab1:
             st.info("Data Alokasi tidak ditemukan.")
     with col2:
         st.markdown("**Total Sisa Kurang Bayar (KB) per Tahun**")
-        df_kb = df[df['keterangan'].str.contains('Sisa KB', case=False, na=False)]
+        df_kb = df[df['keterangan'].astype(str).str.contains('Sisa KB', case=False, na=False)]
         if not df_kb.empty:
             agg_kb = df_kb.groupby('tahun')['nilai'].sum().reset_index()
             fig2 = px.bar(agg_kb, x='tahun', y='nilai', text_auto='.2s', template='plotly_dark', color_discrete_sequence=['#ff7f0e'])
@@ -613,7 +614,6 @@ with tab4:
         st.markdown("### 📤 Upload Data Baru")
         st.info("Unggah file CSV/Excel dengan kolom: `siklus, pemda, uraian4, nilai, tanggal, tahun`.")
         
-        # TAMBAHAN: Pilihan Mode Upload
         mode_upload = st.radio(
             "Pilih Mode Upload:",
             ["Tambah/Perbarui Baris (Append/Update)", "Ganti Seluruh Data (Replace)"],
@@ -625,13 +625,11 @@ with tab4:
         if uploaded_file is not None:
             if st.button("Proses Upload Data", use_container_width=True):
                 try:
-                    # MEMPERBAIKI CARA BACA: Deteksi separator (koma/titik koma) & encoding
                     if uploaded_file.name.endswith('.csv'):
                         new_data = pd.read_csv(uploaded_file, sep=None, engine='python', encoding='utf-8-sig')
                     else:
                         new_data = pd.read_excel(uploaded_file)
                     
-                    # MEMBERSIHKAN NAMA KOLOM: Hapus spasi tersembunyi dan ubah ke huruf kecil
                     new_data.columns = [str(c).strip().lower().replace(' ', '_').replace('\ufeff', '') for c in new_data.columns]
                     
                     required_cols = ['siklus', 'pemda', 'uraian4', 'nilai', 'tanggal', 'tahun']
@@ -641,20 +639,19 @@ with tab4:
                         new_data['nilai'] = pd.to_numeric(new_data['nilai'], errors='coerce').fillna(0)
                         new_data['tahun'] = pd.to_numeric(new_data['tahun'], errors='coerce').fillna(0).astype(int)
                         
-                        # LOGIKA APPEND VS REPLACE
                         if "Ganti Seluruh" in mode_upload:
                             df_combined = new_data.copy()
                         else:
                             df_combined = pd.concat([df, new_data], ignore_index=True)
-                            # Hapus duplikat berdasarkan kunci unik (ambil data terbaru)
                             df_combined = df_combined.drop_duplicates(subset=['siklus', 'pemda', 'uraian4', 'tahun'], keep='last')
                         
-                        # Simpan ke SQLite lokal
+                        # PENTING: Panggil fungsi ensure_columns agar kolom keterangan/level dibuat kosong jika tidak ada
+                        df_combined = ensure_columns(df_combined)
+                        
                         conn = sqlite3.connect(DB)
                         df_combined.to_sql('database_utama', conn, if_exists='replace', index=False)
                         conn.close()
                         
-                        # Update session state & bersihkan cache agar langsung tampil
                         st.session_state['data_updated'] = df_combined
                         st.cache_data.clear()
                         
