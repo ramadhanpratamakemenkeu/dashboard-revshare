@@ -65,7 +65,7 @@ def ensure_columns(df):
     return df
 
 def fetch_data():
-    conn = sqlite3.connect(DB)
+    conn = sqlite3.connect(DB, timeout=30.0)
     try:
         df = pd.read_sql_query("SELECT * FROM database_utama", conn)
     except Exception as e:
@@ -679,57 +679,55 @@ with tab4:
                             new_data['nilai'] = new_data['nilai'].apply(parse_currency)
                             new_data['tahun'] = pd.to_numeric(new_data['tahun'], errors='coerce').fillna(0).astype(int)
                             
-                            # KONEKSI DATABASE SQL (Anti OOM)
-                            conn = sqlite3.connect(DB)
-                            cursor = conn.cursor()
+                            # Koneksi SQLite dengan Timeout mencegah "database locked"
+                            conn = sqlite3.connect(DB, timeout=30.0)
                             
                             if "Ganti Seluruh" in mode_upload:
                                 new_data_clean = ensure_columns(new_data.copy())
                                 new_data_clean.to_sql('database_utama', conn, if_exists='replace', index=False)
                             else:
-                                # Buat tabel sementara
-                                new_data.to_sql('temp_upload', conn, if_exists='replace', index=False)
+                                # Membaca data lama
+                                df_old = pd.read_sql_query("SELECT * FROM database_utama", conn)
                                 
-                                # 1. Update data yang sudah ada
-                                cursor.execute("""
-                                    UPDATE database_utama
-                                    SET nilai = (SELECT nilai FROM temp_upload WHERE 
-                                                 temp_upload.siklus = database_utama.siklus AND
-                                                 temp_upload.pemda = database_utama.pemda AND
-                                                 temp_upload.uraian4 = database_utama.uraian4 AND
-                                                 temp_upload.tahun = database_utama.tahun)
-                                    WHERE EXISTS (SELECT 1 FROM temp_upload WHERE 
-                                                 temp_upload.siklus = database_utama.siklus AND
-                                                 temp_upload.pemda = database_utama.pemda AND
-                                                 temp_upload.uraian4 = database_utama.uraian4 AND
-                                                 temp_upload.tahun = database_utama.tahun)
-                                """)
+                                # Set Index (Metode Tercepat untuk Update)
+                                keys = ['siklus', 'pemda', 'uraian4', 'tahun']
+                                for k in keys:
+                                    df_old[k] = df_old[k].astype(str)
+                                    new_data[k] = new_data[k].astype(str)
                                 
-                                # 2. Insert data yang benar-benar baru
-                                cursor.execute("""
-                                    INSERT INTO database_utama (siklus, pemda, uraian4, nilai, tanggal, tahun)
-                                    SELECT siklus, pemda, uraian4, nilai, tanggal, tahun FROM temp_upload
-                                    WHERE NOT EXISTS (
-                                        SELECT 1 FROM database_utama WHERE 
-                                        database_utama.siklus = temp_upload.siklus AND
-                                        database_utama.pemda = temp_upload.pemda AND
-                                        database_utama.uraian4 = temp_upload.uraian4 AND
-                                        database_utama.tahun = temp_upload.tahun
-                                    )
-                                """)
+                                # Hapus duplikat di file baru
+                                new_data = new_data.drop_duplicates(subset=keys, keep='last')
                                 
-                                # Hapus tabel temporary
-                                cursor.execute("DROP TABLE temp_upload")
+                                df_old.set_index(keys, inplace=True)
+                                new_data.set_index(keys, inplace=True)
+                                
+                                # 1. Update baris yang cocok (Hanya kolom nilai & tanggal)
+                                common = df_old.index.intersection(new_data.index)
+                                if len(common) > 0:
+                                    df_old.loc[common, 'nilai'] = new_data.loc[common, 'nilai']
+                                    df_old.loc[common, 'tanggal'] = new_data.loc[common, 'tanggal']
+                                    
+                                # 2. Tambahkan baris yang benar-benar baru
+                                new_rows = new_data[~new_data.index.isin(df_old.index)]
+                                if not new_rows.empty:
+                                    new_rows = new_rows.reset_index()
+                                    df_old = df_old.reset_index()
+                                    df_final = pd.concat([df_old, new_rows], ignore_index=True)
+                                else:
+                                    df_final = df_old.reset_index()
+                                    
+                                df_final = ensure_columns(df_final)
+                                
+                                # Tulis kembali ke SQLite
+                                df_final.to_sql('database_utama', conn, if_exists='replace', index=False)
                             
                             conn.commit()
                             conn.close()
                             
                             st.success(f"✅ Berhasil diproses!")
                             st.cache_data.clear()
-                            
-                            # Segarkan memori tanpa full rerun
                             st.session_state['data_updated'] = fetch_data()
-                            time.sleep(1.5)
+                            time.sleep(1)
                             st.rerun()
                 except Exception as e:
                     st.error(f"Error: {e}")
