@@ -13,7 +13,7 @@ import os
 import gzip
 import shutil
 import io
-import re
+import time
 
 # ==========================================
 # 1. KONFIGURASI HALAMAN & UI/UX
@@ -664,44 +664,73 @@ with tab4:
         if uploaded_file is not None:
             if st.button("Proses Upload Data", width='stretch', key="btn_proses_upload"):
                 try:
-                    if uploaded_file.name.endswith('.csv'):
-                        new_data = pd.read_csv(uploaded_file, sep=None, engine='python', encoding='utf-8-sig')
-                    else:
-                        new_data = pd.read_excel(uploaded_file)
-                    
-                    new_data.columns = [str(c).strip().lower().replace(' ', '_').replace('\ufeff', '') for c in new_data.columns]
-                    
-                    required_cols = ['siklus', 'pemda', 'uraian4', 'nilai', 'tanggal', 'tahun']
-                    if not all(col in new_data.columns for col in required_cols):
-                        st.error(f"Kolom tidak lengkap! Kolom yang terbaca: {list(new_data.columns)}.")
-                    else:
-                        new_data['nilai'] = new_data['nilai'].apply(parse_currency)
-                        new_data['tahun'] = pd.to_numeric(new_data['tahun'], errors='coerce').fillna(0).astype(int)
-                        
-                        if "Ganti Seluruh" in mode_upload:
-                            df_combined = new_data.copy()
-                            df_combined = ensure_columns(df_combined)
+                    with st.spinner("Memproses data ke database (mohon tunggu...)"):
+                        if uploaded_file.name.endswith('.csv'):
+                            new_data = pd.read_csv(uploaded_file, sep=None, engine='python', encoding='utf-8-sig')
                         else:
-                            # MENGGUNAKAN COMBINE_FIRST (Jauh lebih stabil dari update())
-                            keys = ['siklus', 'pemda', 'uraian4', 'tahun']
+                            new_data = pd.read_excel(uploaded_file)
+                        
+                        new_data.columns = [str(c).strip().lower().replace(' ', '_').replace('\ufeff', '') for c in new_data.columns]
+                        
+                        required_cols = ['siklus', 'pemda', 'uraian4', 'nilai', 'tanggal', 'tahun']
+                        if not all(col in new_data.columns for col in required_cols):
+                            st.error(f"Kolom tidak lengkap! Kolom yang terbaca: {list(new_data.columns)}.")
+                        else:
+                            new_data['nilai'] = new_data['nilai'].apply(parse_currency)
+                            new_data['tahun'] = pd.to_numeric(new_data['tahun'], errors='coerce').fillna(0).astype(int)
                             
-                            df_old = df.set_index(keys)
-                            df_new = new_data.set_index(keys)
+                            # KONEKSI DATABASE SQL (Anti OOM)
+                            conn = sqlite3.connect(DB)
+                            cursor = conn.cursor()
                             
-                            # Data baru akan menimpa data lama, tapi jika ada kolom yang kosong di data baru,
-                            # ia akan mengambil nilai dari data lama (termasuk keterangan & level).
-                            df_combined = df_new.combine_first(df_old).reset_index()
-                            df_combined = ensure_columns(df_combined)
-                        
-                        # Simpan ke SQLite dengan context manager (aman dari race condition)
-                        with sqlite3.connect(DB) as conn:
-                            df_combined.to_sql('database_utama', conn, if_exists='replace', index=False)
-                        
-                        st.session_state['data_updated'] = df_combined
-                        st.cache_data.clear()
-                        
-                        st.success(f"✅ Berhasil! Total baris di database sekarang: {len(df_combined):,}")
-                        st.rerun()
+                            if "Ganti Seluruh" in mode_upload:
+                                new_data_clean = ensure_columns(new_data.copy())
+                                new_data_clean.to_sql('database_utama', conn, if_exists='replace', index=False)
+                            else:
+                                # Buat tabel sementara
+                                new_data.to_sql('temp_upload', conn, if_exists='replace', index=False)
+                                
+                                # 1. Update data yang sudah ada
+                                cursor.execute("""
+                                    UPDATE database_utama
+                                    SET nilai = (SELECT nilai FROM temp_upload WHERE 
+                                                 temp_upload.siklus = database_utama.siklus AND
+                                                 temp_upload.pemda = database_utama.pemda AND
+                                                 temp_upload.uraian4 = database_utama.uraian4 AND
+                                                 temp_upload.tahun = database_utama.tahun)
+                                    WHERE EXISTS (SELECT 1 FROM temp_upload WHERE 
+                                                 temp_upload.siklus = database_utama.siklus AND
+                                                 temp_upload.pemda = database_utama.pemda AND
+                                                 temp_upload.uraian4 = database_utama.uraian4 AND
+                                                 temp_upload.tahun = database_utama.tahun)
+                                """)
+                                
+                                # 2. Insert data yang benar-benar baru
+                                cursor.execute("""
+                                    INSERT INTO database_utama (siklus, pemda, uraian4, nilai, tanggal, tahun)
+                                    SELECT siklus, pemda, uraian4, nilai, tanggal, tahun FROM temp_upload
+                                    WHERE NOT EXISTS (
+                                        SELECT 1 FROM database_utama WHERE 
+                                        database_utama.siklus = temp_upload.siklus AND
+                                        database_utama.pemda = temp_upload.pemda AND
+                                        database_utama.uraian4 = temp_upload.uraian4 AND
+                                        database_utama.tahun = temp_upload.tahun
+                                    )
+                                """)
+                                
+                                # Hapus tabel temporary
+                                cursor.execute("DROP TABLE temp_upload")
+                            
+                            conn.commit()
+                            conn.close()
+                            
+                            st.success(f"✅ Berhasil diproses!")
+                            st.cache_data.clear()
+                            
+                            # Segarkan memori tanpa full rerun
+                            st.session_state['data_updated'] = fetch_data()
+                            time.sleep(1.5)
+                            st.rerun()
                 except Exception as e:
                     st.error(f"Error: {e}")
                     
