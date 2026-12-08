@@ -84,37 +84,26 @@ df = st.session_state['data_updated']
 # ==========================================
 # 3. FUNGSI BANTUAN 
 # ==========================================
-# Fungsi pembaca angka yang lebih pintar (Excel vs Teks Rupiah)
 def parse_currency(x):
     if pd.isna(x): return 0
-    if isinstance(x, (int, float)): return float(x) # Jika pandas sudah baca sebagai angka, langsung pakai
+    if isinstance(x, (int, float)): return float(x)
     x = str(x).replace('Rp', '').replace(' ', '').strip()
     if x in ['', '-', 'N/A', 'nan', 'None']: return 0
-    # Jika ada titik dan koma (1.500.000,50)
     if '.' in x and ',' in x:
         x = x.replace('.', '').replace(',', '.')
-    # Jika hanya ada titik (1.500.000)
     elif '.' in x:
         parts = x.split('.')
-        if len(parts[-1]) == 3: # Anggap pemisah ribuan
-            x = x.replace('.', '')
-    # Jika hanya ada koma (1500000,50)
+        if len(parts[-1]) == 3: x = x.replace('.', '')
     elif ',' in x:
         parts = x.split(',')
-        if len(parts[-1]) == 2: # Anggap desimal
-            x = x.replace(',', '.')
-        else:
-            x = x.replace(',', '')
-    try:
-        return float(x)
-    except:
-        return 0
+        if len(parts[-1]) == 2: x = x.replace(',', '.')
+        else: x = x.replace(',', '')
+    try: return float(x)
+    except: return 0
 
-# Fungsi mencari ID terbaik (mencari di kolom 'keterangan' DAN 'siklus')
 def find_best_id(df_subset, year, keywords):
     d_year = df_subset[df_subset['tahun'] == year]
     for kw in keywords:
-        # Cek kolom keterangan
         matches_ket = d_year[d_year['keterangan'].astype(str).str.contains(kw, case=False, na=False) & 
                              d_year['keterangan'].astype(str).str.contains(str(year), na=False)]
         if len(matches_ket) > 0:
@@ -123,7 +112,6 @@ def find_best_id(df_subset, year, keywords):
                     return m
             return matches_ket['keterangan'].unique()[0]
             
-        # Cek kolom siklus
         matches_sik = d_year[d_year['siklus'].astype(str).str.contains(kw, case=False, na=False) & 
                              d_year['siklus'].astype(str).str.contains(str(year), na=False)]
         if len(matches_sik) > 0:
@@ -511,7 +499,6 @@ with tab3:
         for i, thn in enumerate(list_tahun):
             with cols_ui[i]:
                 st.markdown(f"**Tahun {thn}**")
-                # Gunakan find_best_id yang sudah diperbarui
                 def_alokasi = find_best_id(df_prov, thn, ['Alokasi'])
                 def_penyaluran = find_best_id(df_prov, thn, ['Penyaluran', 'Salur'])
                 
@@ -528,7 +515,6 @@ with tab3:
     else:
         def get_val(pemda, ket, thn):
             if not ket: return 0
-            # Cek ke kolom keterangan ATAU siklus
             mask = (df_prov['pemda'] == pemda) & (df_prov['tahun'] == thn) & (
                 (df_prov['keterangan'] == ket) | (df_prov['siklus'] == ket)
             )
@@ -689,7 +675,6 @@ with tab4:
                     if not all(col in new_data.columns for col in required_cols):
                         st.error(f"Kolom tidak lengkap! Kolom yang terbaca: {list(new_data.columns)}.")
                     else:
-                        # Gunakan fungsi parse_currency yang canggih
                         new_data['nilai'] = new_data['nilai'].apply(parse_currency)
                         new_data['tahun'] = pd.to_numeric(new_data['tahun'], errors='coerce').fillna(0).astype(int)
                         
@@ -697,22 +682,20 @@ with tab4:
                             df_combined = new_data.copy()
                             df_combined = ensure_columns(df_combined)
                         else:
-                            # PERBAIKAN LOGIKA APPEND: Gunakan update() agar keterangan tidak hilang
+                            # MENGGUNAKAN COMBINE_FIRST (Jauh lebih stabil dari update())
                             keys = ['siklus', 'pemda', 'uraian4', 'tahun']
                             
                             df_old = df.set_index(keys)
                             df_new = new_data.set_index(keys)
                             
-                            df_new = df_new[~df_new.index.duplicated(keep='last')]
-                            df_old.update(df_new)
-                            
-                            new_rows = df_new[~df_new.index.isin(df_old.index)]
-                            df_combined = pd.concat([df_old, new_rows]).reset_index()
+                            # Data baru akan menimpa data lama, tapi jika ada kolom yang kosong di data baru,
+                            # ia akan mengambil nilai dari data lama (termasuk keterangan & level).
+                            df_combined = df_new.combine_first(df_old).reset_index()
                             df_combined = ensure_columns(df_combined)
                         
-                        conn = sqlite3.connect(DB)
-                        df_combined.to_sql('database_utama', conn, if_exists='replace', index=False)
-                        conn.close()
+                        # Simpan ke SQLite dengan context manager (aman dari race condition)
+                        with sqlite3.connect(DB) as conn:
+                            df_combined.to_sql('database_utama', conn, if_exists='replace', index=False)
                         
                         st.session_state['data_updated'] = df_combined
                         st.cache_data.clear()
